@@ -166,6 +166,7 @@ void BLEServer::gatts_event_handler(esp_gatts_cb_event_t event, esp_gatt_if_t ga
                                     esp_ble_gatts_cb_param_t *param) {
   switch (event) {
     case ESP_GATTS_CONNECT_EVT: {
+      if (param->connect.link_role != 1) return;
       ESP_LOGD(TAG, "BLE Client connected");
       this->add_client_(param->connect.conn_id);
       // Resume advertising so additional clients can discover and connect
@@ -176,6 +177,7 @@ void BLEServer::gatts_event_handler(esp_gatts_cb_event_t event, esp_gatt_if_t ga
       break;
     }
     case ESP_GATTS_DISCONNECT_EVT: {
+      if (this->find_client_index_(param->disconnect.conn_id) < 0) return;
       ESP_LOGD(TAG, "BLE Client disconnected");
       this->remove_client_(param->disconnect.conn_id);
       this->parent_->advertising_start();
