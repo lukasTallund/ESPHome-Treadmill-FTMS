@@ -1,0 +1,3 @@
+packages:
+  base: !include config.yaml
+  dircon: !include packages/optional/dircon.yaml

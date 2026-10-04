@@ -1,0 +1,72 @@
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [dircon]
+
+mdns:
+  services:
+    - service: _wahoo-fitness-tnp
+      protocol: _tcp
+      port: 36866
+      txt:
+        mac-address: !lambda |-
+          auto mac = get_mac_address_pretty();
+          std::replace(mac.begin(), mac.end(), ':', '-');
+          return mac;
+        serial-number: !lambda return treadmill::dircon::kickr_serial(get_mac_address());
+        ble-service-uuids: !lambda return std::string(treadmill::dircon::KICKR_SERVICE_UUIDS);
+
+esp32_ble_server:
+  services:
+    - uuid: "180D"
+      advertise: false
+      characteristics:
+        - uuid: "2A37"
+          id: dircon_heart_rate_char
+          read: true
+          notify: true
+          value: [0x00, 0x00]
+
+dircon:
+  - id: dircon_server
+    name: KICKR RUN
+    grade_characteristic_id: kickr_run_control_char
+    on_poll:
+      then:
+        - script.execute: send_treadmill_data
+        - lambda: |-
+            float speed = id(treadmill_speed_goal_sensor).state;
+            float distance = id(treadmill_distance_km).state;
+            uint16_t speed_raw = !std::isfinite(speed) || speed < 0 ? 0 : lroundf(speed / 3.6f * 256.0f);
+            uint32_t distance_raw = !std::isfinite(distance) || distance < 0 ? 0 : lroundf(distance * 10000.0f);
+            auto value = id(rsc_measurement_char).get_value();
+            uint8_t cadence = value.size() >= 4 ? value[3] : 0;
+            #ifdef USE_XIAO_ANT
+            float cadence_spm = esphome::xiao_ant::cadence_spm;
+            cadence = std::isfinite(cadence_spm) && cadence_spm >= 0 ? std::min(255.0f, roundf(cadence_spm)) : 0;
+            #endif
+            #ifdef USE_BLE_CADENCE
+            float ble_cadence_spm = esphome::ble_cadence::cadence_spm;
+            cadence = std::isfinite(ble_cadence_spm) && ble_cadence_spm >= 0 ? std::min(255.0f, roundf(ble_cadence_spm)) : 0;
+            #endif
+            id(rsc_measurement_char).set_value({
+                0x02, uint8_t(speed_raw), uint8_t(speed_raw >> 8), cadence,
+                uint8_t(distance_raw), uint8_t(distance_raw >> 8),
+                uint8_t(distance_raw >> 16), uint8_t(distance_raw >> 24)});
+            float heart_rate = id(heart_rate_sensor).state;
+            uint8_t bpm = std::isfinite(heart_rate) && heart_rate > 0 ? std::min(255.0f, roundf(heart_rate)) : 0;
+            id(dircon_heart_rate_char).set_value({0x00, bpm});
+    characteristics:
+      - {service_uuid: "1826", uuid: "2ACC", characteristic_id: ftms_feature_char, properties: 1}
+      - {service_uuid: "1826", uuid: "2ACD", characteristic_id: treadmill_data_char, properties: 5}
+      - {service_uuid: "1826", uuid: "2ADA", characteristic_id: ftms_status_char, properties: 4}
+      - {service_uuid: "1826", uuid: "2AD3", characteristic_id: training_status_char, properties: 5}
+      - {service_uuid: "1826", uuid: "2AD4", characteristic_id: supported_speed_range, properties: 1}
+      - {service_uuid: "1826", uuid: "2AD5", characteristic_id: supported_incline_range, properties: 1}
+      - {service_uuid: "1826", uuid: "2AD9", characteristic_id: ftms_control_point_char, properties: 10}
+      - {service_uuid: "1814", uuid: "2A53", characteristic_id: rsc_measurement_char, properties: 5}
+      - {service_uuid: "1814", uuid: "2A54", characteristic_id: rsc_feature_char, properties: 1}
+      - {service_uuid: "1814", uuid: "2A5D", characteristic_id: rsc_sensor_location_char, properties: 1}
+      - {service_uuid: "1814", uuid: "2A55", characteristic_id: rsc_control_point_char, properties: 10}
+      - {service_uuid: "180D", uuid: "2A37", characteristic_id: dircon_heart_rate_char, properties: 5}

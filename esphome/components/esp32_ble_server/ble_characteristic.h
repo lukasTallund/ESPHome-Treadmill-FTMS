@@ -54,6 +54,13 @@ class BLECharacteristic {
   ESPBTUUID get_uuid() { return this->uuid_; }
   std::vector<uint8_t> &get_value() { return this->value_; }
 
+  bool write_from_transport(const std::vector<uint8_t> &value) {
+    this->value_ = value;
+    if (this->on_write_callback_)
+      (*this->on_write_callback_)(this->value_, UINT16_MAX);
+    return true;
+  }
+
   static constexpr uint32_t PROPERTY_READ = 1 << 0;
   static constexpr uint32_t PROPERTY_WRITE = 1 << 1;
   static constexpr uint32_t PROPERTY_NOTIFY = 1 << 2;
