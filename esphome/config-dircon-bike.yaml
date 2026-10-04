@@ -1,0 +1,6 @@
+substitutions:
+  favero_ble_mac: "E8:2B:70:65:53:88"
+
+packages:
+  treadmill: !include config-dircon-ble-cadence.yaml
+  cycling: !include packages/optional/ble-cycling.yaml

@@ -1,0 +1,35 @@
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [ble_cycling]
+
+ble_client:
+  - id: favero_pedal
+    mac_address: ${favero_ble_mac}
+    auto_connect: true
+
+ble_cycling:
+  id: cycling_power_receiver
+  ble_client_id: favero_pedal
+  power:
+    id: cycling_power
+    name: Cycling Power
+  cadence:
+    id: cycling_cadence
+    name: Cycling Cadence
+
+dircon:
+  - id: dircon_bike
+    profile: cycling_power
+    name: Wahoo KICKR 0000
+    port: 36867
+    on_poll:
+      then:
+        - lambda: |-
+            float hr = id(heart_rate_sensor).state;
+            uint8_t bpm = std::isfinite(hr) && hr > 0 ? std::min(255.0f, roundf(hr)) : 0;
+            id(dircon_bike).set_cycling_measurements(
+                id(cycling_power_receiver).power_measurement(),
+                id(cycling_power_receiver).cadence_measurement(),
+                id(cycling_power_receiver).indoor_bike_measurement(bpm), bpm);
