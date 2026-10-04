@@ -104,6 +104,10 @@ interval:
             id(uart_treadlink).read_byte(&c);
             if (c == '\n') {
               if (buf.size() >= 2 && buf.front() == '[' && buf.back() == ']') {
+          #ifdef USE_XIAO_ANT
+                if (esphome::xiao_ant::global_bridge != nullptr)
+                  esphome::xiao_ant::global_bridge->accept_line(buf);
+          #endif
                 std::string content = buf.substr(1, buf.size() - 2);  // strip [ ]
                 if (content.rfind("ANT", 0) == 0) {
                   id(ant_last_line).publish_state(content);

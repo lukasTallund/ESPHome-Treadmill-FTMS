@@ -1,0 +1,78 @@
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [xiao_ant]
+
+ble_client:
+  - id: !extend fit_smart
+    auto_connect: false
+
+esp32_ble_tracker:
+  scan_parameters:
+    continuous: false
+
+esphome:
+  on_boot:
+    - priority: -200
+      then:
+        - lambda: |-
+            id(fit_smart).set_enabled(false);
+            id(heart_rate_sensor).publish_state(NAN);
+
+sensor:
+  - id: !remove heart_rate_sensor
+  - platform: template
+    id: heart_rate_sensor
+    name: Heart Rate
+    unit_of_measurement: bpm
+    accuracy_decimals: 0
+    update_interval: never
+    on_value:
+      - lambda: |-
+          if (!std::isfinite(x)) {
+            id(current_zone) = 0;
+            if (id(current_page) == 1)
+              id(display_nextion).send_command_printf("p0.pic=7;t0.txt=\"-\";t0.bco=14792");
+            return;
+          }
+          int zone = 0;
+          const float boundaries[] = {
+              id(hr_zone1_min).state, id(hr_zone2_min).state, id(hr_zone3_min).state,
+              id(hr_zone4_min).state, id(hr_zone5_min).state};
+          while (zone < 5 && x >= boundaries[zone]) ++zone;
+          id(current_zone) = zone;
+          if (id(current_page) == 1) {
+            const uint16_t pictures[] = {7, 2, 3, 4, 5, 6};
+            const uint16_t colors[] = {14792, 15487, 11744, 64992, 64294, 63688};
+            id(display_nextion).send_command_printf("t0.txt=\"%.0f\"", x);
+            id(display_nextion).send_command_printf("p0.pic=%u", pictures[zone]);
+            id(display_nextion).send_command_printf("t0.bco=%u", colors[zone]);
+          }
+  - platform: template
+    id: running_cadence
+    name: Running Cadence
+    unit_of_measurement: steps/min
+    accuracy_decimals: 1
+    update_interval: never
+
+xiao_ant:
+  id: xiao_bridge
+  hr_device_id: ${ant_hr_device_id}
+  cadence_device_id: ${ant_cadence_device_id}
+  on_heart_rate:
+    then:
+      - lambda: |-
+          id(heart_rate_sensor).publish_state(x);
+          id(connection_status).publish_state(std::isfinite(x) ? "Подключен" : "Отключено");
+          id(display_nextion).send_command_printf("hr=%d", std::isfinite(x) ? 1 : 0);
+          if (id(current_page) == 0) {
+            int opacity = std::isfinite(x) ? 127 : 80;
+            id(display_nextion).send_command_printf("mainPage.bhr_zone.aph=%d", opacity);
+            id(display_nextion).send_command_printf("mainPage.bhiit.aph=%d", opacity);
+          }
+  on_cadence:
+    then:
+      - sensor.template.publish:
+          id: running_cadence
+          state: !lambda return x;

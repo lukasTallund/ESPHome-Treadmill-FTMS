@@ -10,3 +10,7 @@ esphome/secrets.yaml
 # Python cache
 __pycache__/
 *.py[cod]
+
+# XIAO local ANT keys and build output
+firmware/xiao-ant/config/ant_private.h
+firmware/xiao-ant/build/
