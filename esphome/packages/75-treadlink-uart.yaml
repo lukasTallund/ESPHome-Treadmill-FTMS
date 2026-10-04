@@ -156,7 +156,8 @@ interval:
             if (c >= 32 && c <= 126) {
               buf.push_back((char) c);
             }
-            if (buf.size() > 96) buf.clear();
+            // Allow complete bridge-health telemetry lines.
+            if (buf.size() > 200) buf.clear();
           }
 
 text_sensor:
