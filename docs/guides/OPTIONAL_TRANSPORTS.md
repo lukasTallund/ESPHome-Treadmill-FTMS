@@ -5,19 +5,17 @@ The normal `esphome/config.yaml` keeps the existing BLE and ESP32 ANT bridge beh
 | Configuration | DirCon | XIAO ANT | HR source |
 | --- | --- | --- | --- |
 | `config.yaml` | Off | Off | Existing BLE client |
-| `config-dircon.yaml` | On | Off | Existing BLE client |
-| `config-dircon-ble-cadence.yaml` | On, with BLE cadence | Off | Existing BLE client |
+| `config-dircon.yaml` | On, with BLE cadence | Off | Existing BLE client |
 | `config-dircon-bike.yaml` | Two devices, treadmill + cycling | Off | Existing BLE client, shared |
-| `config-xiao-ant.example.yaml` | Off | On | ANT via XIAO UART |
 | `config-dircon-xiao-ant.example.yaml` | On | On | ANT via XIAO UART |
 
-Keep the XIAO configurations disabled until the board and its firmware are ready. In an example configuration, replace `ant_hr_device_id` with the strap's ANT device number. Leave `ant_cadence_device_id` at zero until a standard SDM channel has been observed and verified. The IDs must match the XIAO firmware configuration.
+Use `config-dircon-bike.yaml` for the current treadmill + cycling setup. Use `config-dircon.yaml` for the treadmill alone. The optional packages remain independent building blocks for other combinations.
+
+Keep the XIAO example disabled until the board and its firmware are ready. In `config-dircon-xiao-ant.example.yaml`, replace `ant_hr_device_id` with the strap's ANT device number. Leave `ant_cadence_device_id` at zero until a standard SDM channel has been observed and verified. The IDs must match the XIAO firmware configuration. This example includes the base and DirCon packages directly, replacing the BLE strap receiver with XIAO UART input.
 
 ```sh
 esphome compile esphome/config-dircon.yaml
-esphome compile esphome/config-dircon-ble-cadence.yaml
 esphome compile esphome/config-dircon-bike.yaml
-esphome compile esphome/config-xiao-ant.example.yaml
 esphome compile esphome/config-dircon-xiao-ant.example.yaml
 bash tools/test-transports.sh
 ```
@@ -46,14 +44,14 @@ After changing the network service profile, fully close and reopen Zwift and pai
 
 ## BLE cadence proof of concept
 
-`config-dircon-ble-cadence.yaml` adds an RSC Measurement (`1814` / `2A53`) subscription on the existing `fit_smart` BLE connection. It keeps treadmill speed and distance as the sources for Zwift and only forwards the strap's cadence. The public `Running Cadence` sensor and both BLE/DirCon RSC measurements receive the decoded value. Malformed packets are rejected; disconnect or five seconds without valid measurements makes cadence unknown, encoded as zero on the output RSC service.
+`config-dircon.yaml` adds an RSC Measurement (`1814` / `2A53`) subscription on the existing `fit_smart` BLE connection. It keeps treadmill speed and distance as the sources for Zwift and only forwards the strap's cadence. The public `Running Cadence` sensor and both BLE/DirCon RSC measurements receive the decoded value. Malformed packets are rejected; disconnect or five seconds without valid measurements makes cadence unknown, encoded as zero on the output RSC service.
 
-`config-dircon.yaml` does not enable the BLE cadence receiver. When capturing logs with `--no-states`, look for `[ble_cadence] Running cadence: ... steps/min` while moving with the strap on. This confirms reception independently of Zwift's pairing and display.
+When capturing logs with `--no-states`, look for `[ble_cadence] Running cadence: ... steps/min` while moving with the strap on. This confirms reception independently of Zwift's pairing and display.
 
 Use this configuration while waiting for XIAO, rather than combining it with the XIAO package. Both alternatives provide the same `running_cadence` sensor ID. Test walking, running and changing step rate against the watch, then removing the strap or disconnecting it to check that cadence expires. [Users report HRM-Pro/Pro Plus cadence pairing in Zwift](https://forums.zwift.com/t/garmin-hrm-pro-as-cadence-sensor/597516/7); the user has confirmed cadence reception with their HRM Pro Plus and plausible cadence in Zwift during a running session. BLE RSC support does not prove availability of the standard ANT SDM cadence channel.
 
 ```sh
-esphome run esphome/config-dircon-ble-cadence.yaml --device 192.168.10.82 --no-states
+esphome run esphome/config-dircon.yaml --device 192.168.10.82 --no-states
 ```
 
 Close Zwift completely before flashing, then choose the network `KICKR RUN` for run speed, cadence and HR. Keep `Zwift Auto Incline` off while checking controllable pairing. The BLE `KICKR RUN` also remains discoverable, so disconnect its server pairing when testing network control.
