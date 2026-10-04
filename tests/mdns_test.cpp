@@ -2,7 +2,7 @@
 #include "esphome/components/dircon/mdns_announcement.h"
 
 static void mdns_tests() {
-  auto packet = cycling_mdns_announcement("Wahoo KICKR 0000", "bike-test", 36867, {192, 168, 10, 82},
+  auto packet = cycling_mdns_announcement("KICKR BIKE", "bike-test", 36867, {192, 168, 10, 82},
       {std::string("ble-service-uuids=") + CYCLING_SERVICE_UUIDS, "serial-number=123", "mac-address=02-00-00-00-00-01"});
   assert(packet.size() < 1400);
   assert(Bytes(packet.begin(), packet.begin() + 12) == Bytes({0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 3}));
@@ -23,7 +23,7 @@ static void mdns_tests() {
   for (auto type : {12, 33, 16, 1}) {
     auto owner = name(offset);
     assert(owner == (type == 12 ? "_wahoo-fitness-tnp._tcp.local." :
-                     type == 1 ? "bike-test.local." : "Wahoo KICKR 0000._wahoo-fitness-tnp._tcp.local."));
+                     type == 1 ? "bike-test.local." : "KICKR BIKE._wahoo-fitness-tnp._tcp.local."));
     assert(u16() == type);
     assert(u16() == (type == 12 ? 1 : 0x8001));
     uint32_t ttl = (uint32_t(u16()) << 16); ttl |= u16();
@@ -31,7 +31,7 @@ static void mdns_tests() {
     auto length = u16();
     size_t end = offset + length;
     assert(end <= packet.size());
-    if (type == 12) assert(name(offset) == "Wahoo KICKR 0000._wahoo-fitness-tnp._tcp.local.");
+    if (type == 12) assert(name(offset) == "KICKR BIKE._wahoo-fitness-tnp._tcp.local.");
     if (type == 33) { assert(u16() == 0 && u16() == 0 && u16() == 36867); assert(name(offset) == "bike-test.local."); }
     if (type == 16) {
       std::vector<std::string> fields;

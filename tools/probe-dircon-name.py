@@ -36,7 +36,7 @@ def verify_cycling_endpoint(address, port):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True, help="ESP32 IPv4 address")
-    parser.add_argument("--source-name", default="Wahoo KICKR 0000")
+    parser.add_argument("--source-name", default="KICKR BIKE")
     parser.add_argument("--name", default="Wahoo KICKR Test")
     parser.add_argument("--republish", action="store_true", help="Republish the exact existing name and TXT records")
     parser.add_argument("--duration", type=int, default=120, help="Seconds to advertise")

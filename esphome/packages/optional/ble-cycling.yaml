@@ -22,7 +22,7 @@ ble_cycling:
 dircon:
   - id: dircon_bike
     profile: cycling_power
-    name: Wahoo KICKR 0000
+    name: KICKR BIKE
     port: 36867
     on_poll:
       then:
