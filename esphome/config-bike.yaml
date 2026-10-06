@@ -1,0 +1,17 @@
+# Standalone smart bike: XIAO ANT bridge (heart rate and bicycle power) to a
+# DirCon KICKR BIKE. Flash separately from the treadmill builds.
+substitutions:
+  device_name: bike
+  # Sent to the XIAO at runtime. "any" pairs with the first device found and
+  # logs its real ID; replace with that ID to ignore other nearby sensors.
+  ant_hr_device_id: any
+  ant_power_device_id: any
+  # Placeholders until the display board's free GPIOs are confirmed.
+  xiao_rx_pin: GPIO44
+  xiao_tx_pin: GPIO43
+
+packages:
+  base: !include packages/bike/base.yaml
+  xiao: !include packages/bike/xiao.yaml
+  cycling: !include packages/optional/ant-cycling.yaml
+  dircon: !include packages/optional/dircon-bike.yaml

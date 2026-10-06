@@ -1,0 +1,57 @@
+# XIAO nRF52840 ANT bridge on the bike board. TX carries only the runtime
+# configuration (no footpod on the bike); RX carries the ANT data.
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [xiao_ant]
+
+uart:
+  - id: uart_xiao
+    rx_pin: ${xiao_rx_pin}
+    tx_pin: ${xiao_tx_pin}
+    baud_rate: 115200
+
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          static std::string line;
+          uint8_t c;
+          while (id(uart_xiao).available() && id(uart_xiao).read_byte(&c)) {
+            if (c == '\n') {
+              if (line.size() >= 2 && line.front() == '[' && line.back() == ']') {
+                id(xiao_bridge).accept_line(line);
+                if (line.rfind("[ANT", 0) == 0) id(ant_last_line).publish_state(line.substr(1, line.size() - 2));
+              }
+              line.clear();
+            } else if (c >= 32 && c <= 126) {
+              line.push_back(static_cast<char>(c));
+              if (line.size() > 200) line.clear();
+            }
+          }
+
+text_sensor:
+  - platform: template
+    name: "ANT Bridge Last Line"
+    id: ant_last_line
+    icon: "mdi:radio-tower"
+    entity_category: diagnostic
+
+sensor:
+  - platform: template
+    id: heart_rate_sensor
+    name: Heart Rate
+    unit_of_measurement: bpm
+    accuracy_decimals: 0
+    update_interval: never
+
+xiao_ant:
+  id: xiao_bridge
+  uart_id: uart_xiao
+  hr_device_id: ${ant_hr_device_id}
+  on_heart_rate:
+    then:
+      - sensor.template.publish:
+          id: heart_rate_sensor
+          state: !lambda return x;

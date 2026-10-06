@@ -8,15 +8,19 @@ The normal `esphome/config.yaml` keeps the existing BLE and ESP32 ANT bridge beh
 | `config-dircon.yaml` | On, with BLE cadence | Off | Existing BLE client |
 | `config-dircon-bike.yaml` | Two devices, treadmill + cycling | Off | Existing BLE client, shared |
 | `config-dircon-xiao-ant.example.yaml` | On | On | ANT via XIAO UART |
+| `config-dircon-bike-xiao-ant.example.yaml` | Two devices, cycling power over ANT | On | ANT via XIAO UART, shared |
+| `config-bike.yaml` | Cycling only, separate bike board | On, bike XIAO | ANT via XIAO UART |
 
-Use `config-dircon-bike.yaml` for the current treadmill + cycling setup. Use `config-dircon.yaml` for the treadmill alone. The optional packages remain independent building blocks for other combinations.
+Use `config-dircon-bike.yaml` for the current treadmill + cycling setup. Use `config-dircon.yaml` for the treadmill alone. `config-bike.yaml` is a standalone bike controller on its own ESP32-S3 and XIAO; it has no treadmill packages and no BLE server, and is flashed separately. The optional packages remain independent building blocks for other combinations: the DirCon bike instance (`dircon-bike.yaml`) reads any cycling source with ID `cycling_source`, provided by either `ble-cycling.yaml` (Favero over BLE) or `ant-cycling.yaml` (ANT+ Bicycle Power via XIAO).
 
-Keep the XIAO example disabled until the board and its firmware are ready. In `config-dircon-xiao-ant.example.yaml`, replace `ant_hr_device_id` with the strap's ANT device number. Leave `ant_cadence_device_id` at zero until a standard SDM channel has been observed and verified. The IDs must match the XIAO firmware configuration. This example includes the base and DirCon packages directly, replacing the BLE strap receiver with XIAO UART input.
+Keep the XIAO example disabled until the board and its firmware are ready. ANT device IDs live only in ESPHome and are sent to the XIAO at runtime. In `config-dircon-xiao-ant.example.yaml`, `ant_hr_device_id: any` pairs with the first strap found; the log then shows `Heart rate from ANT device <id>`, and setting that ID ignores other nearby straps. Leave `ant_cadence_device_id` at zero until a standard SDM channel has been observed and verified. `ant_footpod_device_id` is the transmitted footpod's ID (23063 matches the ESP32 ANT bridge, so a paired watch keeps it; `auto` derives one from the chip). This example includes the base and DirCon packages directly, replacing the BLE strap receiver with XIAO UART input.
 
 ```sh
 esphome compile esphome/config-dircon.yaml
 esphome compile esphome/config-dircon-bike.yaml
 esphome compile esphome/config-dircon-xiao-ant.example.yaml
+esphome compile esphome/config-dircon-bike-xiao-ant.example.yaml
+esphome compile esphome/config-bike.yaml
 bash tools/test-transports.sh
 ```
 
@@ -83,7 +87,7 @@ esphome run esphome/config-dircon-bike.yaml --device 192.168.10.82 --no-states
 
 Close Zwift before flashing. Wake the pedal by turning the cranks, then select `KICKR BIKE` for Power Source, Cadence and Heart Rate in Zwift cycling. Pair once; subsequent automatic reconnection must be verified on the actual Android device. The temporary `Wahoo KICKR 0000` advertisement was discovered under both Power Source and Cadence in Android Zwift. With the supplementary ESP32 advertisement, discovery was subsequently confirmed by the user. The same log contains connections to both network endpoints and BLE pedal readings of 42–60 W and about 48 RPM, returning to zero after pedaling stopped. The user also confirmed switching between cycling and running works. Longer-session measurements, shared HR and automatic reconnection after pedal sleep remain to be tested.
 
-Check both network names, watts and RPM against a direct pedal reader, shared HR against the watch, stopping pedaling, letting the pedal sleep and waking it again. Finally select running in Zwift and verify the original speed, cadence and controllable treadmill profile. Keep automatic incline off during the pairing check. A dedicated ANT cycling receiver is not included in this option.
+Check both network names, watts and RPM against a direct pedal reader, shared HR against the watch, stopping pedaling, letting the pedal sleep and waking it again. Finally select running in Zwift and verify the original speed, cadence and controllable treadmill profile. Keep automatic incline off during the pairing check. The ANT+ alternative is described under XIAO ANT below.
 
 ## XIAO ANT
 
@@ -92,6 +96,11 @@ XIAO uses S212 7.0.1 with nRF5 SDK 17.1.0. Its firmware runs independently of ES
 - ANT channel 0: standard SDM/footpod transmission to the watch.
 - ANT channel 1: HR reception from the configured strap (device type 120).
 - ANT channel 2: optional standard SDM cadence reception (device type 124).
+- ANT channel 3: optional ANT+ Bicycle Power reception (device type 11), e.g. the Favero MX-1, which broadcasts ANT+ and BLE in parallel.
+
+Both boards run the same firmware image. ESPHome's `xiao_ant` component decides the roles and sends them over UART: the treadmill enables the footpod and HR, the bike HR and bicycle power without a footpod. In ESPHome, a device ID of 0 (or omitted) disables a role and `any` pairs with any device of the type. The pedal's ANT device ID is still unknown, so the bike configurations use `any` and log the real ID once the pedals are found.
+
+Bicycle Power reception decodes the standard power-only page `0x10` only. A new event reports the average power since the previous event seen (accumulated power / event count), so missed pages do not skew the value. Cadence is the page's instantaneous cadence (`255` = unavailable). Repeated pages without a new event for three seconds report zero power and cadence once per second. ESPHome turns these samples into standard Cycling Power Measurements for DirCon by integrating crank revolutions from cadence with interpolated 1/1024 s event times. Torque pages, pedal smoothness and calibration are not implemented. None of this has been verified with the pedals.
 
 Cadence channel 2 implements the **standard SDM profile**. The leading candidate for the strap's ANT cadence is instead the **HR-RD (Heart Rate–Running Dynamics) profile**, which is distinct from SDM and the standalone RD profile. HR-RD and RD are standardized ANT+ profiles, not necessarily a proprietary Garmin format. The supplied 2017 article describes HR-RD for HRM-RUN/HRM-TRI; it does not by itself establish the exact HRM Pro Plus packet layout. Garmin confirms ANT+ is required for the strap's Running Dynamics. HR-RD reception is not implemented yet: verify its channel configuration, any request needed to enable transmission, and cadence data pages before adding a decoder. Leave SDM cadence reception disabled until packets confirm that this separate profile is available.
 
@@ -100,6 +109,8 @@ Cadence channel 2 implements the **standard SDM profile**. The leading candidate
 | GPIO14 TX | D7 RX / P1.12 |
 | GPIO21 RX | D6 TX / P1.11 |
 | GND | GND |
+
+The bike board needs both directions too (the configuration travels ESP32 → XIAO); `xiao_rx_pin` and `xiao_tx_pin` in `config-bike.yaml` are placeholders until the display board's free GPIOs are confirmed.
 
 Use 3.3 V logic and a suitable power supply for each board. Do not connect 5 V to signal pins. The existing UART remains 115200 baud, 8N1.
 
@@ -113,13 +124,16 @@ Frames are ASCII, bracket-delimited and terminated by LF:
 
 ```text
 ESP32 -> XIAO: [TM:00850:0000:00152:03]
+ESP32 -> XIAO: [CFG:0B:0:0:0:23063]
+XIAO -> ESP32: [ANT CFG roles=0B hr=0 cadence=0 power=0 footpod=23063]
 XIAO -> ESP32: [HR:12345:150:42]
 XIAO -> ESP32: [CAD:12345:1700:42]
+XIAO -> ESP32: [PWR:54321:250:90:42]
 XIAO -> ESP32: [ANT BOOT node_start=ok ...]
 XIAO -> ESP32: [ANT frames=42 stale_events=0 event=0 broadcast_failures=0]
 ```
 
-TM speed is in **0.01 km/h**, incline in tenths of a controller level and distance in metres. TM flags retain their existing meaning. HR fields are device ID, bpm and a wrapping 16-bit sequence. CAD fields are device ID, **total steps/minute × 10** and sequence. Thus 1700 means 170 steps/minute, converted to 85 strides/minute for the standard ANT SDM profile.
+TM speed is in **0.01 km/h**, incline in tenths of a controller level and distance in metres. TM flags retain their existing meaning. HR fields are device ID, bpm and a wrapping 16-bit sequence. CAD fields are device ID, **total steps/minute × 10** and sequence. Thus 1700 means 170 steps/minute, converted to 85 strides/minute for the standard ANT SDM profile. PWR fields are device ID, watts (0–4000), crank cadence in RPM (255 = unavailable) and sequence. Missing power expires after five seconds or on `ANT BOOT`. CFG fields are a hex role mask (1 HR, 2 SDM cadence, 4 bicycle power, 8 footpod transmission), then the HR, cadence, power and footpod device IDs. A receive ID of 0 is an ANT wildcard: the XIAO then reports the paired device's real ID in HR/CAD/PWR lines. A footpod ID of 0 is derived from the chip. The XIAO applies only changes and acknowledges them with `ANT CFG`; until the first CFG, no ANT channel is open.
 
 The footpod transmits at the profile's cadence independently of 700 ms UART arrivals. After 2.5 seconds without valid TM telemetry, transmitted speed becomes zero. ANT distance and time counters remain cumulative across ESPHome workout resets. Incline is received for compatibility but is not transmitted as a footpod field. The bridge does not send motor commands to ESP32.
 
