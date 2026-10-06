@@ -1,11 +1,11 @@
 #include "dircon_test_support.h"
-#include "esphome/components/ble_cycling/measurement.h"
+#include "esphome/components/cycling_data/measurement.h"
 #include "esphome/components/dircon/cycling_profile.h"
 
 static void cycling_tests() {
-  using esphome::ble_cycling::CyclingState;
-  using esphome::ble_cycling::Measurement;
-  using esphome::ble_cycling::parse_measurement;
+  using esphome::cycling_data::CyclingState;
+  using esphome::cycling_data::Measurement;
+  using esphome::cycling_data::parse_measurement;
   auto sample = [](uint16_t revolutions, uint16_t time, int16_t power = 200) {
     auto raw = static_cast<uint16_t>(power);
     return Bytes{32, 0, uint8_t(raw), uint8_t(raw >> 8), uint8_t(revolutions), uint8_t(revolutions >> 8),

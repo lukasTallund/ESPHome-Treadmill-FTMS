@@ -4,7 +4,7 @@ from esphome.components import ble_client, sensor
 from esphome.const import CONF_ID, DEVICE_CLASS_POWER, STATE_CLASS_MEASUREMENT, UNIT_WATT
 
 DEPENDENCIES = ["ble_client"]
-AUTO_LOAD = ["sensor"]
+AUTO_LOAD = ["sensor", "cycling_data"]
 ns = cg.esphome_ns.namespace("ble_cycling")
 BleCycling = ns.class_("BleCycling", cg.Component, ble_client.BLEClientNode)
 CONFIG_SCHEMA = cv.Schema({

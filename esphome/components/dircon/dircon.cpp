@@ -6,7 +6,9 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/application.h"
 #include "esphome/components/network/util.h"
+#ifdef USE_ESP32_BLE_SERVER
 #include "esphome/components/esp32_ble_server/ble_server.h"
+#endif
 #include <lwip/sockets.h>
 #include <mdns.h>
 #include <cerrno>
@@ -16,6 +18,7 @@ namespace esphome::dircon {
 using namespace treadmill::dircon;
 static const char *const TAG = "dircon";
 
+#ifdef USE_ESP32_BLE_SERVER
 void Dircon::add_characteristic(const std::string &service, const std::string &id, uint8_t properties,
                                esp32_ble_server::BLECharacteristic *characteristic) {
   auto key = uuid(id);
@@ -24,15 +27,19 @@ void Dircon::add_characteristic(const std::string &service, const std::string &i
       [this, characteristic, key](const Bytes &data) { return write_(characteristic, key, data); },
       key == uuid(0x2AD9) || key == uuid(0x2A55)});
 }
+#endif
 bool Dircon::has_clients() const {
   for (const auto &client : clients_) if (client.fd >= 0) return true;
   return false;
 }
 bool Dircon::can_control_() const {
+#ifdef USE_ESP32_BLE_SERVER
   auto *ble = esp32_ble_server::global_ble_server;
-  return ble != nullptr && ble->get_connected_client_count() == 0 &&
-         (owner_ < 0 || owner_ == current_client_);
+  if (ble == nullptr || ble->get_connected_client_count() != 0) return false;
+#endif
+  return owner_ < 0 || owner_ == current_client_;
 }
+#ifdef USE_ESP32_BLE_SERVER
 bool Dircon::write_(esp32_ble_server::BLECharacteristic *characteristic, const UUID &id, const Bytes &data) {
   if (cycling_) return false;
   auto *ble = esp32_ble_server::global_ble_server;
@@ -56,6 +63,7 @@ bool Dircon::write_(esp32_ble_server::BLECharacteristic *characteristic, const U
   if (control) owner_ = current_client_;
   return true;
 }
+#endif
 bool Dircon::listen_() {
   listener_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if (listener_ < 0) return false;
@@ -83,7 +91,11 @@ void Dircon::setup() {
   } else {
     kickr_run_.can_control = [this] { return can_control_(); };
     kickr_run_.set_grade = [this](const Bytes &data) {
+#ifdef USE_ESP32_BLE_SERVER
       if (grade_characteristic_ == nullptr || !grade_characteristic_->write_from_transport(data)) return false;
+#else
+      return false;
+#endif
       owner_ = current_client_;
       return true;
     };

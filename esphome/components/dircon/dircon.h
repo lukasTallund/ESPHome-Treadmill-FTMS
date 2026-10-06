@@ -5,7 +5,10 @@
 #include "cycling_profile.h"
 #include "esphome/core/component.h"
 #include "esphome/core/automation.h"
+#include "esphome/core/defines.h"
+#ifdef USE_ESP32_BLE_SERVER
 #include "esphome/components/esp32_ble_server/ble_characteristic.h"
+#endif
 
 namespace esphome::dircon {
 class Dircon : public Component {
@@ -24,9 +27,11 @@ class Dircon : public Component {
     cycling_indoor_bike_ = indoor_bike;
     cycling_hr_ = {0, heart_rate};
   }
+#ifdef USE_ESP32_BLE_SERVER
   void set_grade_characteristic(esp32_ble_server::BLECharacteristic *characteristic) { grade_characteristic_ = characteristic; }
   void add_characteristic(const std::string &service, const std::string &id, uint8_t properties,
                           esp32_ble_server::BLECharacteristic *characteristic);
+#endif
   Trigger<> *get_poll_trigger() { return &poll_trigger_; }
   bool has_clients() const;
   float get_setup_priority() const override { return setup_priority::AFTER_WIFI; }
@@ -38,8 +43,10 @@ class Dircon : public Component {
     treadmill::dircon::Bytes pending;
     uint32_t pending_since{0};
   };
+#ifdef USE_ESP32_BLE_SERVER
   bool write_(esp32_ble_server::BLECharacteristic *characteristic, const treadmill::dircon::UUID &id,
               const treadmill::dircon::Bytes &data);
+#endif
   void close_(size_t index);
   bool queue_(Client &client, const treadmill::dircon::Packet &packet);
   bool flush_(Client &client);
@@ -49,7 +56,9 @@ class Dircon : public Component {
   bool can_control_() const;
   treadmill::dircon::Protocol protocol_;
   treadmill::dircon::KickrRunProfile kickr_run_;
+#ifdef USE_ESP32_BLE_SERVER
   esp32_ble_server::BLECharacteristic *grade_characteristic_{nullptr};
+#endif
   std::array<Client, 4> clients_;
   Trigger<> poll_trigger_;
   int listener_{-1}, current_client_{-1}, owner_{-1};

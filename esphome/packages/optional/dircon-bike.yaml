@@ -1,0 +1,22 @@
+# DirCon KICKR BIKE profile fed by any cycling source with id cycling_source
+# (ble-cycling.yaml or ant-cycling.yaml) and a heart_rate_sensor.
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [dircon]
+
+dircon:
+  - id: dircon_bike
+    profile: cycling_power
+    name: KICKR BIKE
+    port: 36867
+    on_poll:
+      then:
+        - lambda: |-
+            float hr = id(heart_rate_sensor).state;
+            uint8_t bpm = std::isfinite(hr) && hr > 0 ? std::min(255.0f, roundf(hr)) : 0;
+            id(dircon_bike).set_cycling_measurements(
+                id(cycling_source).power_measurement(),
+                id(cycling_source).cadence_measurement(),
+                id(cycling_source).indoor_bike_measurement(bpm), bpm);

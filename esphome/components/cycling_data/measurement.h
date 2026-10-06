@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace esphome::ble_cycling {
+namespace esphome::cycling_data {
 using Bytes = std::vector<uint8_t>;
 inline uint16_t le16(const Bytes &data, size_t offset) { return data[offset] | (uint16_t(data[offset + 1]) << 8); }
 struct Measurement {
@@ -120,4 +120,4 @@ class CyclingState {
   float cadence_{NAN};
   uint32_t updated_{0}, crank_updated_{0}, crank_received_{0};
 };
-}  // namespace esphome::ble_cycling
+}  // namespace esphome::cycling_data

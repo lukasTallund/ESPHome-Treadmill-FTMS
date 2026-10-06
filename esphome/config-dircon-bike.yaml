@@ -4,3 +4,4 @@ substitutions:
 packages:
   treadmill: !include config-dircon.yaml
   cycling: !include packages/optional/ble-cycling.yaml
+  dircon_bike: !include packages/optional/dircon-bike.yaml

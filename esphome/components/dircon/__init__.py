@@ -5,11 +5,18 @@ from esphome.components import esp32, esp32_ble_server, socket
 from esphome.components.esp32_ble import bt_uuid
 from esphome.const import CONF_ID, CONF_UUID
 
-DEPENDENCIES = ["esp32", "esp32_ble_server", "wifi", "mdns"]
+DEPENDENCIES = ["esp32", "wifi", "mdns"]
 AUTO_LOAD = ["socket"]
 MULTI_CONF = True
 ns = cg.esphome_ns.namespace("dircon")
 Dircon = ns.class_("Dircon", cg.Component)
+
+# Only the treadmill profile bridges to BLE server characteristics; a bike
+# build can run the cycling profile without any BLE server.
+def validate_ble_server(config):
+    if config["profile"] == "kickr_run" or config["characteristics"] or "grade_characteristic_id" in config:
+        cv.requires_component("esp32_ble_server")(config)
+    return config
 
 CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.GenerateID(): cv.declare_id(Dircon),
@@ -24,7 +31,7 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
         cv.Required(CONF_UUID): bt_uuid,
         cv.Required("properties"): cv.int_range(min=1, max=15),
     })),
-}).extend(cv.COMPONENT_SCHEMA), socket.consume_sockets(5, "dircon", socket.SocketType.TCP))
+}).extend(cv.COMPONENT_SCHEMA), validate_ble_server, socket.consume_sockets(5, "dircon", socket.SocketType.TCP))
 
 def full_uuid(value):
     return f"0000{value.lower()}-0000-1000-8000-00805f9b34fb" if len(value) == 4 else value.lower()

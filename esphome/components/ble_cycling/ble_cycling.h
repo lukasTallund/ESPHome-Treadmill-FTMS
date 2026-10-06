@@ -1,11 +1,13 @@
 #pragma once
 
-#include "measurement.h"
+#include "esphome/components/cycling_data/measurement.h"
 #include "esphome/core/component.h"
 #include "esphome/components/ble_client/ble_client.h"
 #include "esphome/components/sensor/sensor.h"
 
 namespace esphome::ble_cycling {
+using cycling_data::Bytes;
+using cycling_data::CyclingState;
 class BleCycling : public Component, public ble_client::BLEClientNode {
  public:
   void loop() override;
