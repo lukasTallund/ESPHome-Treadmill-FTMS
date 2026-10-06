@@ -3,6 +3,7 @@
 #include "protocol.h"
 #include "kickr_run.h"
 #include "cycling_profile.h"
+#include "bike_control.h"
 #include "esphome/core/component.h"
 #include "esphome/core/automation.h"
 #include "esphome/core/defines.h"
@@ -20,6 +21,12 @@ class Dircon : public Component {
   void set_port(uint16_t port) { port_ = port; }
   void set_name(const std::string &name) { name_ = name; }
   void set_cycling_profile(bool cycling) { cycling_ = cycling; }
+  // Cycling profile only: accept FTMS resistance, power and simulation targets.
+  void set_controllable(bool controllable) { controllable_ = controllable; }
+  Trigger<float> *get_target_power_trigger() { return &target_power_trigger_; }
+  Trigger<float> *get_target_resistance_trigger() { return &target_resistance_trigger_; }
+  Trigger<float, float, float, float> *get_simulation_trigger() { return &simulation_trigger_; }
+  Trigger<> *get_control_stop_trigger() { return &control_stop_trigger_; }
   void set_cycling_measurements(const treadmill::dircon::Bytes &power, const treadmill::dircon::Bytes &cadence,
                                 const treadmill::dircon::Bytes &indoor_bike, uint8_t heart_rate) {
     cycling_power_ = power;
@@ -61,6 +68,11 @@ class Dircon : public Component {
 #endif
   std::array<Client, 4> clients_;
   Trigger<> poll_trigger_;
+  treadmill::dircon::BikeControlPoint bike_control_;
+  Trigger<float> target_power_trigger_, target_resistance_trigger_;
+  Trigger<float, float, float, float> simulation_trigger_;
+  Trigger<> control_stop_trigger_;
+  bool controllable_{false};
   int listener_{-1}, current_client_{-1}, owner_{-1};
   uint16_t port_{36866};
   std::string name_{"KICKR RUN"};

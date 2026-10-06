@@ -1,0 +1,46 @@
+# Accepts Zwift's FTMS control on the DirCon KICKR BIKE ("Controllable" /
+# resistance pairing). Targets are only published for now; the resistance
+# controller will consume them. Not for the combined treadmill build.
+dircon:
+  - id: !extend dircon_bike
+    controllable: true
+    on_target_power:
+      then:
+        - text_sensor.template.publish: {id: zwift_control_mode, state: ERG}
+        - sensor.template.publish: {id: zwift_target_power, state: !lambda return watts;}
+    on_target_resistance:
+      then:
+        - text_sensor.template.publish: {id: zwift_control_mode, state: Resistance}
+        - sensor.template.publish: {id: zwift_target_resistance, state: !lambda return level;}
+    on_simulation:
+      then:
+        - text_sensor.template.publish: {id: zwift_control_mode, state: Simulation}
+        - sensor.template.publish: {id: zwift_target_grade, state: !lambda return grade;}
+    on_control_stop:
+      then:
+        - text_sensor.template.publish: {id: zwift_control_mode, state: Stopped}
+
+sensor:
+  - platform: template
+    id: zwift_target_power
+    name: Zwift Target Power
+    unit_of_measurement: W
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: zwift_target_resistance
+    name: Zwift Target Resistance
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: zwift_target_grade
+    name: Zwift Target Grade
+    unit_of_measurement: "%"
+    accuracy_decimals: 2
+    update_interval: never
+
+text_sensor:
+  - platform: template
+    id: zwift_control_mode
+    name: Zwift Control Mode
+    update_interval: never

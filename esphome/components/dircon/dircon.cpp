@@ -88,6 +88,20 @@ void Dircon::setup() {
     install_cycling_profile(protocol_, kickr_serial(get_mac_address() + "-bike"),
                             [this] { return cycling_power_; }, [this] { return cycling_cadence_; },
                             [this] { return cycling_hr_; }, [this] { return cycling_indoor_bike_; });
+    if (controllable_) {
+      bike_control_.can_control = [this] { return can_control_(); };
+      bike_control_.on_control = [this] {
+        owner_ = current_client_;
+        ESP_LOGI(TAG, "TCP %u client %d controls resistance", port_, current_client_);
+      };
+      bike_control_.on_target_power = [this](float watts) { target_power_trigger_.trigger(watts); };
+      bike_control_.on_target_resistance = [this](float level) { target_resistance_trigger_.trigger(level); };
+      bike_control_.on_simulation = [this](float grade, float wind, float crr, float cw) {
+        simulation_trigger_.trigger(grade, wind, crr, cw);
+      };
+      bike_control_.on_stop = [this] { control_stop_trigger_.trigger(); };
+      bike_control_.install(protocol_);
+    }
   } else {
     kickr_run_.can_control = [this] { return can_control_(); };
     kickr_run_.set_grade = [this](const Bytes &data) {
@@ -112,7 +126,10 @@ void Dircon::close_(size_t index) {
     ::close(client.fd);
   }
   client = Client{};
-  if (owner_ == static_cast<int>(index)) owner_ = -1;
+  if (owner_ == static_cast<int>(index)) {
+    owner_ = -1;
+    if (cycling_) bike_control_.release();
+  }
 }
 void Dircon::on_shutdown() {
   if (cycling_ && cycling_host_registered_) {
@@ -270,6 +287,10 @@ void Dircon::loop() {
         std::copy_n(request.payload.begin(), 16, id.begin());
         if ((id == uuid(0x2AD9) || id == uuid(0x2A55) || id == wahoo_uuid(0xe03e)) &&
             client.session.subscribed(id)) notify_(client, id);
+        // Machine status changes go to every subscriber, not only the writer.
+        if (cycling_ && controllable_ && id == uuid(0x2AD9))
+          for (auto &other : clients_)
+            if (other.fd >= 0 && other.session.subscribed(uuid(0x2ADA))) notify_(other, uuid(0x2ADA));
       }
     }
     if (client.fd >= 0 && !flush_(client)) close_(i);
@@ -290,7 +311,7 @@ void Dircon::loop() {
         if (id == uuid(0x2AD9) || id == uuid(0x2A55) || id == wahoo_uuid(0xe03e) ||
             id == wahoo_uuid(0xe03d) || id == wahoo_uuid(0xe002) || id == wahoo_uuid(0xe004) ||
             id == wahoo_uuid(0xe03b) || id == wahoo_uuid(0xe040) ||
-            id == wahoo_uuid(0xe023) || id == wahoo_uuid(0xe018)) continue;
+            id == wahoo_uuid(0xe023) || id == wahoo_uuid(0xe018) || (cycling_ && id == uuid(0x2ADA))) continue;
         if (client.fd >= 0) notify_(client, id);
       }
       current_client_ = -1;

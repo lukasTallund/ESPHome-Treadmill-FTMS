@@ -17,7 +17,7 @@ XIAO firmware includes ANT heart-rate and ANT+ Bicycle Power reception, neither 
 | `config.yaml` and the treadmill overlays | Treadmill | Unchanged treadmill builds | Verified as before |
 | `config-dircon-bike.yaml` | Treadmill | Treadmill + `KICKR BIKE` from Favero over BLE, no motor | Verified in Zwift |
 | `config-dircon-bike-xiao-ant.example.yaml` | Treadmill | As above with HR and pedals over ANT+ via the treadmill XIAO | Compiles; untested |
-| `config-bike.yaml` | Bike | HR and pedals over ANT+ via the bike XIAO, DirCon `KICKR BIKE`; no BLE server | Compiles; untested; motor not added yet |
+| `config-bike.yaml` | Bike | HR and pedals over ANT+ via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control (targets published as sensors); no BLE server | Compiles; untested; motor not added yet |
 
 The motor and controller will be added only to `config-bike.yaml` as optional packages.
 
