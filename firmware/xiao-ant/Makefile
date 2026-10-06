@@ -46,7 +46,7 @@ all: check-deps $(BUILD)/xiao-ant.hex
 check-deps:
 	@test -f "$(SDK_ROOT)/modules/nrfx/mdk/nrf52840.h" || (echo "Set NRF5_SDK_ROOT to nRF5 SDK 17.1.0"; exit 1)
 	@test -f "$(ANT_ROOT)/include/ant_interface.h" || (echo "Set ANT_S212_ROOT to ANT_s212_nrf52_7.0.1.API"; exit 1)
-	@test -f "$(PRIVATE_CONFIG)" || (echo "Copy config/ant_private.example.h to config/ant_private.h and configure keys and sensor IDs"; exit 1)
+	@test -f "$(PRIVATE_CONFIG)" || (echo "Copy config/ant_private.example.h to config/ant_private.h and configure the keys"; exit 1)
 $(BUILD)/%.o: $(SDK_ROOT)/%.c config/sdk_config.h $(PRIVATE_CONFIG)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@

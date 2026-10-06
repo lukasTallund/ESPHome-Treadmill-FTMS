@@ -1,0 +1,23 @@
+# ANT+ Bicycle Power (e.g. Favero MX-1) received by the XIAO bridge as the
+# DirCon bike's cycling source. Requires an xiao_ant package; the power
+# device ID is sent to the XIAO at runtime.
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [ant_cycling, cycling_data]
+
+ant_cycling:
+  id: cycling_source
+  power:
+    id: cycling_power
+    name: Cycling Power
+  cadence:
+    id: cycling_cadence
+    name: Cycling Cadence
+
+xiao_ant:
+  power_device_id: ${ant_power_device_id}
+  on_power:
+    then:
+      - lambda: id(cycling_source).accept(power, cadence);

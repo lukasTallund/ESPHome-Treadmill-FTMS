@@ -12,7 +12,9 @@ Required external dependencies:
 
 Obtain ANT dependencies and the ANT+ network key through [Garmin's downloads](https://developer.garmin.com/ant-program/downloads/) and [SoftDevice downloads](https://developer.garmin.com/ant-program/nrf5-sdk/). Keep them outside the repository.
 
-Copy `config/ant_private.example.h` to `config/ant_private.h`. Configure your SoftDevice license key, ANT+ network key, the strap's HR device ID and a unique footpod ID. Match the HR device ID in the ESPHome overlay. The example contains placeholder keys and is not a usable radio configuration. Leave `BRIDGE_CADENCE_DEVICE_ID` zero until standard SDM cadence reception has been verified.
+Copy `config/ant_private.example.h` to `config/ant_private.h` and configure your SoftDevice license key and ANT+ network key. The example contains placeholder keys and is not a usable radio configuration.
+
+The image is generic: every board (treadmill, bike) runs the same build. It opens no ANT channel until ESPHome sends a `[CFG:...]` line with the roles and device IDs (see the UART contract in [optional transports](../../docs/guides/OPTIONAL_TRANSPORTS.md)). ESPHome repeats it every five seconds and after each `[ANT BOOT ...]`; the XIAO applies changes at runtime by closing and reopening the affected channels, and acknowledges them with `[ANT CFG ...]`. Changing a sensor therefore needs only an ESPHome OTA update, not SWD. Receive ID 0 pairs with any device of that type and reports the paired device's real ID; footpod ID 0 derives an ID from the chip.
 
 ```sh
 make -C firmware/xiao-ant \

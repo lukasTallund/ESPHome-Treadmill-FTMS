@@ -1,7 +1,10 @@
 #include "esphome/components/xiao_ant/xiao_ant.h"
 #include "firmware/xiao-ant/src/telemetry.h"
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstring>
+#include <string>
 #include <iostream>
 namespace esphome { uint32_t test_clock_ms = 0; }
 
@@ -19,6 +22,13 @@ static void bridge_tests() {
   assert(!bridge_sensor_parse("[CAD:0:1700:0]", "CAD", &sensor));
   assert(!bridge_sensor_parse("[HR:123:150:65536]", "HR", &sensor));
   assert(!bridge_sensor_parse("[HR:123:150:1]junk", "HR", &sensor));
+  ant_power_frame_t power;
+  assert(bridge_power_parse("[PWR:4321:250:90:7]", &power));
+  assert(power.device == 4321 && power.power == 250 && power.cadence == 90 && power.sequence == 7);
+  assert(bridge_power_parse("[PWR:4321:0:255:0]", &power) && power.cadence == BRIDGE_CADENCE_UNAVAILABLE);
+  for (auto line : {"[PWR:0:250:90:7]", "[PWR:4321:4001:90:7]", "[PWR:4321:250:256:7]",
+                    "[PWR:4321:250:90:65536]", "[PWR:4321:250:90]", "[PWR:4321:250:90:7]x", "[PWR:4321:-1:90:7]"})
+    assert(!bridge_power_parse(line, &power));
 
   bridge_state_t state{};
   assert(bridge_stale(&state, 0));
@@ -45,9 +55,90 @@ static void bridge_tests() {
   assert(!bridge_stale(&state, 0x10));
 }
 
+static void power_page_tests() {
+  auto page = [](uint8_t event, uint16_t accumulated, uint16_t instantaneous, uint8_t cadence) {
+    return std::array<uint8_t, 8>{0x10, event, 0xff, cadence, uint8_t(accumulated), uint8_t(accumulated >> 8),
+                                  uint8_t(instantaneous), uint8_t(instantaneous >> 8)};
+  };
+  power_state_t state{};
+  power_report_t report;
+  auto other = page(1, 0, 0, 0);
+  other[0] = 0x12;
+  assert(!bridge_power_page(&state, other.data(), 0, &report));
+  assert(bridge_power_page(&state, page(10, 1000, 210, 88).data(), 0, &report));
+  assert(report.watts == 210 && report.cadence == 88); // First page: instantaneous power.
+  assert(!bridge_power_page(&state, page(10, 1000, 210, 88).data(), 250, &report));
+  // Missed pages: average power over all events since the last one seen.
+  assert(bridge_power_page(&state, page(13, 1000 + 3 * 250 + 1, 260, 90).data(), 1000, &report));
+  assert(report.watts == 250 && report.cadence == 90);
+  // Event and accumulated power counters roll over.
+  state.event = 255;
+  state.accumulated = 65500;
+  assert(bridge_power_page(&state, page(1, 164, 0, 91).data(), 1250, &report) && report.watts == 100);
+  assert(bridge_power_page(&state, page(2, 164 + 9000, 0, 0xff).data(), 1500, &report));
+  assert(report.watts == BRIDGE_POWER_MAX && report.cadence == BRIDGE_CADENCE_UNAVAILABLE);
+  // Repeated pages (stopped pedalling) coast to zero once per second after 3 s.
+  auto stopped = page(2, 164 + 9000, 300, 70);
+  assert(!bridge_power_page(&state, stopped.data(), 4499, &report));
+  assert(bridge_power_page(&state, stopped.data(), 4500, &report) && report.watts == 0 && report.cadence == 0);
+  assert(!bridge_power_page(&state, stopped.data(), 5499, &report));
+  assert(bridge_power_page(&state, stopped.data(), 5500, &report) && report.watts == 0);
+  state.seen = false; // Channel closed: resume from instantaneous power.
+  assert(bridge_power_page(&state, page(2, 0, 180, 60).data(), 6000, &report) && report.watts == 180);
+}
+
+static void config_tests() {
+  bridge_config_t config{BRIDGE_ROLE_HR | BRIDGE_ROLE_POWER | BRIDGE_ROLE_FOOTPOD, 0, 0, 54321, 23063}, parsed{};
+  char line[48];
+  bridge_config_format(&config, line, sizeof(line));
+  assert(std::string(line) == "[CFG:0D:0:0:54321:23063]\n");
+  line[strlen(line) - 1] = 0; // The firmware strips LF before parsing.
+  assert(bridge_config_parse(line, &parsed));
+  assert(parsed.roles == config.roles && parsed.hr == 0 && parsed.cadence == 0 && parsed.power == 54321 &&
+         parsed.footpod == 23063);
+  for (auto bad : {"[CFG:10:0:0:0:0]", "[CFG:0F:0:0:0]", "[CFG:0F:0:0:0:65536]", "[CFG:0F:0:0:0:0]x",
+                   "[CFG:0F:-1:0:0:0]", "[TM:00850:0000:00152:03]"})
+    assert(!bridge_config_parse(bad, &parsed));
+
+  // The ESP32 owns the configuration: sent at setup, after XIAO boots and every 5 s.
+  esphome::uart::UARTComponent uart;
+  esphome::xiao_ant::XiaoAnt bridge;
+  bridge.set_uart(&uart);
+  bridge.enable_heart_rate(0);
+  bridge.enable_power(54321);
+  bridge.enable_footpod(0);
+  esphome::test_clock_ms = 20000;
+  bridge.setup();
+  assert(uart.written == "[CFG:0D:0:0:54321:0]\n");
+  esphome::test_clock_ms = 24999;
+  bridge.loop();
+  assert(uart.written.size() == 21);
+  esphome::test_clock_ms = 25000;
+  bridge.loop();
+  assert(uart.written.size() == 42);
+  bridge.accept_line("[ANT BOOT node_start=ok config=waiting]");
+  assert(uart.written.size() == 63);
+
+  // A wildcard accepts the device the XIAO paired with, and a new device
+  // restarts sequence tracking instead of being rejected as a replay.
+  float hr = 0, cadence = 0;
+  bridge.get_heart_rate_trigger()->add_callback([&](float x) { hr = x; });
+  bridge.get_cadence_trigger()->add_callback([&](float x) { cadence = x; });
+  bridge.accept_line("[HR:777:140:9]");
+  assert(hr == 140);
+  bridge.accept_line("[HR:888:150:3]");
+  assert(hr == 150);
+  bridge.accept_line("[CAD:999:1700:1]"); // Cadence role disabled.
+  assert(cadence == 0);
+  esphome::xiao_ant::XiaoAnt unconfigured;
+  unconfigured.setup(); // No UART: nothing to send, nothing enabled.
+  assert(unconfigured.config_line() == "[CFG:00:0:0:0:0]\n");
+}
+
 static void freshness_tests() {
   esphome::xiao_ant::XiaoAnt bridge;
-  bridge.set_devices(12345, 54321);
+  bridge.enable_heart_rate(12345);
+  bridge.enable_cadence(54321);
   bridge.set_timeout(5000);
   float hr = 0, cadence = 0;
   int hr_updates = 0;
@@ -82,10 +173,42 @@ static void freshness_tests() {
   assert(std::isnan(hr));
   bridge.accept_line("[HR:12345:150:0]");
   assert(hr == 150); // A bridge reboot resets sequence tracking explicitly.
+
+  esphome::xiao_ant::XiaoAnt bike;
+  bike.enable_heart_rate(12345);
+  bike.set_timeout(5000);
+  float watts = 0, rpm = 0;
+  int power_updates = 0;
+  bike.get_power_trigger()->add_callback([&](float w, float r) { watts = w; rpm = r; ++power_updates; });
+  esphome::test_clock_ms = 10000;
+  bike.setup();
+  assert(std::isnan(watts) && std::isnan(rpm));
+  bike.accept_line("[PWR:4321:250:90:1]"); // Power disabled until a device ID is configured.
+  assert(std::isnan(watts));
+  bike.accept_line("[CAD:0:1700:1]");
+  bike.enable_power(4321);
+  bike.accept_line("[PWR:4321:250:90:1]");
+  assert(watts == 250 && rpm == 90);
+  bike.accept_line("[PWR:4321:300:255:2]");
+  assert(watts == 300 && std::isnan(rpm));
+  bike.accept_line("[PWR:4321:310:80:2]");
+  bike.accept_line("[PWR:1111:310:80:3]");
+  assert(watts == 300 && power_updates == 3);
+  esphome::test_clock_ms = 15001;
+  bike.loop();
+  assert(std::isnan(watts) && power_updates == 4);
+  bike.accept_line("[PWR:4321:200:70:3]");
+  assert(watts == 200);
+  bike.accept_line("[ANT BOOT node_start=ok power_device=4321]");
+  assert(std::isnan(watts));
+  bike.accept_line("[PWR:4321:150:60:0]");
+  assert(watts == 150);
 }
 
 int main() {
   bridge_tests();
+  power_page_tests();
+  config_tests();
   freshness_tests();
   std::cout << "xiao_ant_test passed\n";
 }

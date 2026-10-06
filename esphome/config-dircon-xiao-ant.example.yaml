@@ -1,6 +1,11 @@
+# ANT IDs are sent to the XIAO at runtime. "any" pairs with the first device
+# found; the log then shows its real ID ("Heart rate from ANT device ...").
+# The footpod ID 23063 (0x5A17) matches the ESP32 ANT bridge, so a watch
+# paired with it keeps working; "auto" derives one from the XIAO chip.
 substitutions:
-  ant_hr_device_id: "12345"
+  ant_hr_device_id: any
   ant_cadence_device_id: "0"
+  ant_footpod_device_id: "23063"
 
 packages:
   base: !include config.yaml
