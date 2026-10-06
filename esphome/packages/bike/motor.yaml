@@ -1,0 +1,83 @@
+# Resistance actuator: NEMA17 on a T8 lead screw driven by a TMC2209.
+# STEP/DIR use ESPHome's a4988 stepper; UART configures the driver (current,
+# StealthChop, StallGuard). All pins and mechanical numbers are substitution
+# placeholders until the display board and the mechanism are measured.
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [tmc2209, resistance_motor]
+
+uart:
+  - id: uart_tmc
+    tx_pin: ${tmc_tx_pin}
+    rx_pin: ${tmc_rx_pin}
+    baud_rate: 115200
+
+stepper:
+  - platform: a4988
+    id: resistance_stepper
+    step_pin: ${motor_step_pin}
+    dir_pin: ${motor_dir_pin}
+    # Speeds and accelerations are set by resistance_motor (quiet/normal/homing).
+    max_speed: 800 steps/s
+
+tmc2209:
+  id: resistance_driver
+  uart_id: uart_tmc
+  run_current: ${motor_run_current}
+  hold_ratio: 50%
+  microsteps: ${motor_microsteps}
+  stall_threshold: ${motor_stall_threshold}
+  stall_min_speed: 400
+  spreadcycle_speed: 6000
+  stall_guard_result:
+    name: Resistance Motor StallGuard
+    entity_category: diagnostic
+  status:
+    name: Resistance Motor Driver
+    entity_category: diagnostic
+
+resistance_motor:
+  id: resistance_actuator
+  stepper_id: resistance_stepper
+  controller_id: resistance
+  driver_id: resistance_driver
+  enable_pin:
+    number: ${motor_enable_pin}
+    inverted: true  # TMC2209 EN is active low
+  stall_pin: ${motor_diag_pin}
+  # 400 steps/mm either way: 8 mm lead at 1/16 or 2 mm lead (Tr8x2) at 1/4
+  # microsteps (the driver interpolates to 1/256, so it stays smooth and quiet).
+  travel_steps: ${motor_travel_steps}
+  max_seek_steps: ${motor_max_seek_steps}
+  clearance_steps: 200
+  release_steps: 800
+  homing_speed: 800
+  homing_current: ${motor_homing_current}
+  speed: 8000
+  quiet_speed: 4000
+  acceleration: 16000
+  quiet_acceleration: 6000
+  position:
+    name: Resistance Position
+  state:
+    id: resistance_motor_state
+    name: Resistance Motor
+
+button:
+  - platform: template
+    name: Home Resistance
+    on_press:
+      - lambda: id(resistance_actuator).home();
+
+switch:
+  - platform: template
+    name: Quiet Motor
+    icon: mdi:volume-off
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    turn_on_action:
+      - lambda: id(resistance_actuator).set_quiet(true);
+    turn_off_action:
+      - lambda: id(resistance_actuator).set_quiet(false);

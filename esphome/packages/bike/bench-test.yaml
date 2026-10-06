@@ -1,0 +1,12 @@
+# Without motor.yaml: lets the controller publish target positions for bench
+# testing. Do not combine with motor.yaml, which owns the homed state.
+switch:
+  - platform: template
+    name: "Bench Test: Assume Homed"
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: id(resistance).set_homed(true);
+    turn_off_action:
+      - lambda: id(resistance).set_homed(false);
