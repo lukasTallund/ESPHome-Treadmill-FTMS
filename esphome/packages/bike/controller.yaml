@@ -1,0 +1,43 @@
+# Resistance controller: one owner for the target actuator position, fed by
+# local buttons and Zwift. Without a motor package nothing moves; the target
+# is published for bench testing.
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [bike_controller]
+
+bike_controller:
+  id: resistance
+  power_id: cycling_power
+  cadence_id: cycling_cadence
+  target_position:
+    id: resistance_target_position
+    name: Resistance Target Position
+  gear:
+    name: Gear
+  mode:
+    name: Resistance Mode
+
+button:
+  - platform: template
+    name: Resistance Up
+    on_press:
+      - lambda: id(resistance).shift(+1);
+  - platform: template
+    name: Resistance Down
+    on_press:
+      - lambda: id(resistance).shift(-1);
+
+# Bench testing only, until a motor package homes the actuator: lets the
+# controller publish target positions. Always off after boot.
+switch:
+  - platform: template
+    name: "Bench Test: Assume Homed"
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: id(resistance).set_homed(true);
+    turn_off_action:
+      - lambda: id(resistance).set_homed(false);

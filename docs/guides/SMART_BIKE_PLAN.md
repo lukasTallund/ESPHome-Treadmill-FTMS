@@ -17,7 +17,7 @@ XIAO firmware includes ANT heart-rate and ANT+ Bicycle Power reception, neither 
 | `config.yaml` and the treadmill overlays | Treadmill | Unchanged treadmill builds | Verified as before |
 | `config-dircon-bike.yaml` | Treadmill | Treadmill + `KICKR BIKE` from Favero over BLE, no motor | Verified in Zwift |
 | `config-dircon-bike-xiao-ant.example.yaml` | Treadmill | As above with HR and pedals over ANT+ via the treadmill XIAO | Compiles; untested |
-| `config-bike.yaml` | Bike | HR and pedals over ANT+ via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control (targets published as sensors); no BLE server | Compiles; untested; motor not added yet |
+| `config-bike.yaml` | Bike | HR and pedals over ANT+ via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control, resistance controller publishing a target position; no BLE server | Compiles; untested; motor not added yet |
 
 The motor and controller will be added only to `config-bike.yaml` as optional packages.
 
@@ -79,6 +79,8 @@ Before designing mounts, measure cable travel in millimeters, pulling force thro
 A home switch establishes a known position. Calibration defines minimum and maximum positions with clearance from physical stops. During development, homing requires an explicit command; startup must not unexpectedly pull the cable. Reestablish position after a restart before enabling automatic control. StallGuard can be investigated later but does not replace the initial home switch.
 
 Start ERG with filtered power, limited movement speed and small corrections. A proposed initial regulation interval is 250–500 ms, adjusted to actual pedal updates. Calibrate resistance against power at several cadences, use that map as an initial estimate and let feedback correct the remaining error. [SmartSpin2k provides a reference for ERG and automatic resistance](https://github.com/doudar/SmartSpin2k); follow its license if reusing code.
+
+The controller core is implemented in `components/bike_controller/controller.h` with host tests: Manual, Simulation and ERG modes, a PI regulator on filtered power with rate and travel limits, local gears in Simulation, and a target position output that stays disabled until the actuator is homed. Its defaults are simulated starting points: with 1 Hz power samples they settle a 200 W step in 4–10 s for a brake giving 3–12 W per percent of travel and oscillate around 20 W/%, so retune the gains once the brake's W/% curve is measured. Until a motor package exists, the bike build exposes the target position, mode and gear, Resistance Up/Down buttons and a "Bench Test: Assume Homed" switch (always off after boot).
 
 When power is stale, cadence is low or travel reaches a limit, stop increasing load and prevent integral windup. Resume gradually after a pedaling pause. On loss of Zwift connectivity, leave automatic control and offer local manual resistance; determine and test timeouts during commissioning. Validate any automatic load reduction against the actual brake mechanism.
 

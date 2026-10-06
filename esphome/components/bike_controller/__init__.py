@@ -1,0 +1,56 @@
+import esphome.codegen as cg
+import esphome.config_validation as cv
+from esphome.components import sensor, text_sensor
+from esphome.const import CONF_ID, STATE_CLASS_MEASUREMENT, UNIT_PERCENT
+
+AUTO_LOAD = ["sensor", "text_sensor"]
+ns = cg.esphome_ns.namespace("bike_controller")
+BikeController = ns.class_("BikeController", cg.PollingComponent)
+Settings = ns.struct("Settings")
+
+# Commissioning defaults; see controller.h. Positions are % of calibrated travel.
+FLOAT_SETTINGS = {
+    "min_position": 0.0, "max_position": 100.0, "manual_step": 5.0, "sim_flat": 30.0, "sim_gain": 4.0,
+    "gear_step": 4.0, "erg_kp": 0.1, "erg_ki": 0.1, "erg_rate": 10.0, "erg_min_cadence": 30.0,
+}
+
+
+def validate_range(config):
+    if config["min_position"] >= config["max_position"]:
+        raise cv.Invalid("min_position must be below max_position")
+    return config
+
+
+CONFIG_SCHEMA = cv.All(cv.Schema({
+    cv.GenerateID(): cv.declare_id(BikeController),
+    cv.Required("power_id"): cv.use_id(sensor.Sensor),
+    cv.Required("cadence_id"): cv.use_id(sensor.Sensor),
+    cv.Required("target_position"): sensor.sensor_schema(unit_of_measurement=UNIT_PERCENT, accuracy_decimals=1,
+                                                         state_class=STATE_CLASS_MEASUREMENT),
+    cv.Optional("gear"): sensor.sensor_schema(accuracy_decimals=0),
+    cv.Optional("mode"): text_sensor.text_sensor_schema(),
+    **{cv.Optional(key, default=value): cv.float_ for key, value in FLOAT_SETTINGS.items()},
+    cv.Optional("gears", default=10): cv.int_range(min=0, max=30),
+    cv.Optional("power_filter", default="1s"): cv.positive_time_period_milliseconds,
+    cv.Optional("stale_timeout", default="3s"): cv.positive_time_period_milliseconds,
+}).extend(cv.polling_component_schema("250ms")), validate_range)
+
+
+async def to_code(config):
+    # Designated initializers must follow the declaration order in Settings.
+    values = {key: config[key] for key in FLOAT_SETTINGS}
+    values["gears"] = config["gears"]
+    values["power_filter_s"] = config["power_filter"].total_milliseconds / 1000.0
+    values["stale_ms"] = config["stale_timeout"].total_milliseconds
+    order = ("min_position", "max_position", "manual_step", "sim_flat", "sim_gain", "gear_step", "gears",
+             "erg_kp", "erg_ki", "erg_rate", "erg_min_cadence", "power_filter_s", "stale_ms")
+    settings = cg.StructInitializer(Settings, *[(key, values[key]) for key in order])
+    var = cg.new_Pvariable(config[CONF_ID], settings)
+    await cg.register_component(var, config)
+    cg.add(var.set_power_sensor(await cg.get_variable(config["power_id"])))
+    cg.add(var.set_cadence_sensor(await cg.get_variable(config["cadence_id"])))
+    cg.add(var.set_position_sensor(await sensor.new_sensor(config["target_position"])))
+    if "gear" in config:
+        cg.add(var.set_gear_sensor(await sensor.new_sensor(config["gear"])))
+    if "mode" in config:
+        cg.add(var.set_mode_sensor(await text_sensor.new_text_sensor(config["mode"])))
