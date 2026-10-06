@@ -1,0 +1,92 @@
+# 1.47" ST7789 (172x320) on the bike board. Pins follow Waveshare's
+# ESP32-S3-LCD-1.47, which the ordered Heemol board appears to copy; confirm
+# against the board before relying on them. The SD slot uses GPIO14-18/21.
+psram:
+  mode: octal
+  speed: 80MHz
+
+spi:
+  - id: display_spi
+    clk_pin: GPIO40
+    mosi_pin:
+      number: GPIO45
+      ignore_strapping_warning: true
+
+output:
+  - platform: ledc
+    id: display_backlight_output
+    pin: GPIO48
+
+light:
+  - platform: monochromatic
+    id: display_backlight
+    name: Display Backlight
+    output: display_backlight_output
+    restore_mode: ALWAYS_ON
+    entity_category: config
+
+font:
+  - file: "gfonts://Roboto Condensed@700"
+    id: font_large
+    size: 64
+    glyphs: "0123456789-%W "
+  - file: "gfonts://Roboto Condensed@700"
+    id: font_medium
+    size: 24
+  - file: "gfonts://Roboto Condensed"
+    id: font_small
+    size: 18
+
+color:
+  - id: color_accent
+    hex: "4FC3F7"
+  - id: color_warning
+    hex: "FFB300"
+  - id: color_dim
+    hex: "9E9E9E"
+
+display:
+  - platform: mipi_spi
+    id: bike_display
+    model: ST7789V
+    spi_id: display_spi
+    dimensions:
+      width: 172
+      height: 320
+      offset_width: 34
+    invert_colors: true
+    cs_pin: GPIO42
+    dc_pin: GPIO41
+    reset_pin: GPIO39
+    rotation: 90
+    update_interval: 500ms
+    # Large power; resistance (Manual), gear (Simulation) or target watts (ERG);
+    # cadence and heart rate small; mode and motor/connection state on top.
+    lambda: |-
+      auto value = [](float x, const char *fmt, char *out, size_t size) {
+        if (std::isfinite(x)) snprintf(out, size, fmt, x); else snprintf(out, size, "--");
+      };
+      char text[24];
+      std::string mode = id(resistance_mode).has_state() ? id(resistance_mode).state : "Manual";
+      std::string motor = id(resistance_motor_state).has_state() ? id(resistance_motor_state).state : "";
+      const char *label = mode == "ERG" ? "ERG" : mode == "Simulation" ? "SIM" : "MANUAL";
+      it.print(6, 2, id(font_medium), id(color_accent), TextAlign::TOP_LEFT, label);
+      if (motor != "Homed")
+        it.print(314, 4, id(font_small), id(color_warning), TextAlign::TOP_RIGHT, motor.c_str());
+      value(id(cycling_power).state, "%.0f", text, sizeof(text));
+      it.print(6, 30, id(font_large), TextAlign::TOP_LEFT, text);
+      int x1, y1, width, height;
+      it.get_text_bounds(6, 30, text, id(font_large), TextAlign::TOP_LEFT, &x1, &y1, &width, &height);
+      it.print(x1 + width + 6, 76, id(font_medium), id(color_dim), TextAlign::TOP_LEFT, "W");
+      if (mode == "ERG") {
+        value(id(zwift_target_power).state, "Target %.0f W", text, sizeof(text));
+      } else if (mode == "Simulation") {
+        snprintf(text, sizeof(text), "Gear %+.0f", id(resistance_gear).has_state() ? id(resistance_gear).state : 0.0f);
+      } else {
+        value(id(resistance_target_position).state, "Resistance %.0f %%", text, sizeof(text));
+      }
+      it.print(314, 40, id(font_medium), TextAlign::TOP_RIGHT, text);
+      value(id(cycling_cadence).state, "%.0f rpm", text, sizeof(text));
+      it.print(6, 140, id(font_medium), TextAlign::TOP_LEFT, text);
+      value(id(heart_rate_sensor).state, "%.0f bpm", text, sizeof(text));
+      it.print(314, 140, id(font_medium), TextAlign::TOP_RIGHT, text);

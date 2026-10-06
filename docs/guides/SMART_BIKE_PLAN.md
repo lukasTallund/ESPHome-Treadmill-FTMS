@@ -17,7 +17,9 @@ XIAO firmware includes ANT heart-rate and ANT+ Bicycle Power reception, neither 
 | `config.yaml` and the treadmill overlays | Treadmill | Unchanged treadmill builds | Verified as before |
 | `config-dircon-bike.yaml` | Treadmill | Treadmill + `KICKR BIKE` from Favero over BLE, no motor | Verified in Zwift |
 | `config-dircon-bike-xiao-ant.example.yaml` | Treadmill | As above with HR and pedals over ANT+ via the treadmill XIAO | Compiles; untested |
-| `config-bike.yaml` | Bike | HR and pedals over ANT+ via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control, resistance controller publishing a target position; no BLE server | Compiles; untested; motor not added yet |
+| `config-bike.yaml` | Bike | HR and pedals over ANT+ via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control, resistance controller and TMC2209 stepper with StallGuard homing; no BLE server | Compiles; untested; pins and mechanics are placeholders |
+
+Hardware tests for each part are listed in [the bike hardware test checklist](BIKE_HARDWARE_TESTS.md).
 
 The motor and controller will be added only to `config-bike.yaml` as optional packages.
 
@@ -76,7 +78,27 @@ Mount the T8 nut in a carriage with a linear guide that prevents rotation. The c
 
 Before designing mounts, measure cable travel in millimeters, pulling force throughout the travel, return behavior when released and screw travel per revolution. T8 alone does not specify pitch or lead. The motor's quoted holding torque does not establish available cable force during movement.
 
-A home switch establishes a known position. Calibration defines minimum and maximum positions with clearance from physical stops. During development, homing requires an explicit command; startup must not unexpectedly pull the cable. Reestablish position after a restart before enabling automatic control. StallGuard can be investigated later but does not replace the initial home switch.
+Rough force estimate for the ordered motor: F ≈ 2π·T·η / lead. At 1.0 A RMS (about 0.24 Nm of the 0.4 Nm rated at 1.68 A) and a brass-nut efficiency of 0.3–0.4, an 8 mm lead gives roughly 55–75 N (about 45–60 N at 0.8 A) and a 2 mm lead 220–300 N. An 8 mm lead is not self-locking: with the driver off the cable can back-drive the screw towards the slack end (the safe direction), and while running the hold current must keep the position.
+
+Measured (stationary): the resistance paddle moves over its whole range with a light finger push; a kitchen scale pressed against it at the finger position never exceeded 1 kg (under ~10 N). Decision: the motor pulls the cable directly (straight carriage, no linkage to the paddle's arc). The paddle is a lever, so the cable force is the finger force times the ratio of finger to cable travel. The paddle is about 7 cm long and the cable moves roughly 3–5 cm (estimate). Measured directly on the cable (string looped around the cable head, pulled straight along the cable with a kitchen scale, stationary bike): about 0.7 kg, i.e. ~7 N, while the cable moves through its range, rising only at the end stop, which the motor never drives into. The ordered 8 mm-lead motor (45–60 N at 0.8 A) keeps a margin of six to eight times and gives a full sweep in 1–2 s, so it stays; if the loaded test confirms the force, 0.5–0.6 A would run cooler and quieter. Its screw is not self-locking (lead angle ~20°): the hold current keeps the position, and without current the cable can pull it back towards less resistance, the safe direction. Still to measure: the cable travel (sets `motor_travel_steps`) and the force while someone pedals hard (eddy-current forces can load the magnet arm).
+
+Measured cable travel between minimum and maximum resistance: about 4 cm, configured as `motor_travel_steps: 16200` (0.5 mm clearance plus 40 mm at 400 steps/mm); a full sweep takes about 2 s at `speed` and 4 s in quiet mode.
+
+Notes from the force discussion, to remember when testing:
+
+- The ~7 N is plausible for a magnetic spin bike: stationary, the cable mainly works against the magnet arm's return spring, friction in the cable housing and the magnets' static pull towards the flywheel.
+- It can rise noticeably while pedalling. The eddy-current braking force acts on the magnets along the flywheel's rotation: about P / rim speed, e.g. 300 W at 10–15 m/s is 20–30 N on the magnets. How much reaches the cable depends on where the arm pivots, and it may add to or subtract from the cable force. Allow 10–30 N extra until measured; the motor (45–60 N at 0.8 A, 70–90 N at 1.2 A) still covers it.
+- Self-locking is not needed to limit heat. At standstill the TMC2209 drops to the hold current (`hold_ratio` 50 %, 0.4 A): about 2 × 0.4² A² × 1.65 Ω ≈ 0.5 W in the motor, roughly 2 W only while moving, and StealthChop is silent at standstill.
+- Holding position for simulated gears and manual resistance relies on that hold current. Holding 7 N through an 8 mm lead needs about 0.005 Nm at the shaft (30 N about 0.02 Nm); at 0.4 A the motor holds roughly 0.09 Nm, a margin of at least four. A stepper does not creep: it holds exactly until the load exceeds its holding torque and then skips whole steps, so with this margin the position stays. `hold_ratio` could even be lowered.
+- A stepper cannot sense lost steps by itself. StallGuard detects overload only while moving (used for homing); the optional stop switch marks the position lost if it triggers while homed; ERG corrects itself because it regulates on power. If verification is ever wanted, an AS5600 magnetic encoder on the motor's rear shaft (I2C, inexpensive) could detect and correct lost steps; not needed with these margins.
+
+If the loaded force turns out much higher (above ~30 N), a Tr8x2 screw (2 mm/rev, ~150–210 N at 0.8 A, self-locking) is the alternative: with 1/4 microsteps interpolated to 1/256 (`motor_microsteps: "4"`) it keeps 400 steps/mm and the same step rates, at a quarter of the cable speed (a 4 cm sweep in ~2 s at 600 rpm).
+
+A stepper has no position feedback, so it must home after every start. Calibration defines minimum and maximum positions with clearance from physical stops. During development, homing requires an explicit command (`Home Resistance`; `home_on_boot` is off); startup must not unexpectedly pull the cable. Reestablish position after a restart before enabling automatic control.
+
+Implemented (`components/resistance_motor`, `components/tmc2209`, `packages/bike/motor.yaml`): homing drives towards the slack-cable stop, so it releases rather than pulls. It first moves away briefly so the seek can accelerate, then seeks at reduced current until TMC2209 StallGuard4 (DIAG pin) or an optional home switch triggers, declares that point zero and backs off to a clearance (0 %). Stall pulses during acceleration are ignored; no trigger within `max_seek_steps`, a timeout, a switch still pressed after releasing, a driver fault or a driver reset (motor supply lost) stops the motor and requires homing again. The motor stays disabled until homed, and the controller's output is disabled until then too. StallGuard needs UART configuration, StealthChop, a minimum speed and a tuned threshold; it detects the stop through the lead screw, so test sensitivity and the force on the stop before relying on it alone. The home switch remains supported (`home_pin`) and is still recommended initially.
+
+The TMC2209 is configured over its single-wire UART: RMS current from the sense resistors (the module's VREF potentiometer is ignored), 1/16 microsteps interpolated to 256, reduced hold current at standstill, and writes verified through the interface counter. A **Quiet Motor** switch (on by default) keeps StealthChop at all speeds and limits speed and acceleration; off, the driver switches to SpreadCycle above `spreadcycle_speed` for torque at full speed. Homing always runs in StealthChop. CoolStep (load-adaptive current) is available but off until tuned. Driver status (over temperature, short circuit, open load) and the live StallGuard value are published as diagnostics.
 
 Start ERG with filtered power, limited movement speed and small corrections. A proposed initial regulation interval is 250–500 ms, adjusted to actual pedal updates. Calibrate resistance against power at several cadences, use that map as an initial estimate and let feedback correct the remaining error. [SmartSpin2k provides a reference for ERG and automatic resistance](https://github.com/doudar/SmartSpin2k); follow its license if reusing code.
 
@@ -113,11 +135,11 @@ The ordered-item status comes from product information supplied by the user. Thi
 | Item | Quantity | Status and selection |
 | --- | --- | --- |
 | Favero MX-1 and Garmin HRM Pro Plus | Existing | Reuse; pedals and heart rate via ANT+ (BLE pedal fallback remains) |
-| ESP32-S3 with 1.47 inch display, 16 MB flash and 8 MB PSRAM | 1 | Ordered; confirm board model, display driver and schematic |
-| NEMA17 with integrated 300 mm T8 lead screw | 1 | Ordered; quoted approximately 1.7 A and 0.4 Nm holding torque; measure travel per revolution |
-| KINGPRINT TMC2209 module | 1 | Ordered; check actual revision and pinout |
-| Adjustable 3–24 V adapter, advertised maximum 5 A | 1 | Ordered; verify polarity and capacity at the selected voltage |
-| A4988/DRV8825 expansion carrier | 1 of 3 ordered | Optional; use only after checking electrical compatibility |
+| ESP32-S3 with 1.47 inch display, 16 MB flash and 8 MB PSRAM | 1 | Ordered: Heemol "1.47" ESP32-S3" (ESP32-S3R8, ST7789 172×320). Appears to copy Waveshare's ESP32-S3-LCD-1.47 (LCD GPIO39–42/45/48, SD GPIO14–18/21, RGB LED GPIO38); `packages/bike/display.yaml` assumes that pinout, confirm on the board |
+| NEMA17 with integrated 300 mm T8 lead screw | 1 | Ordered: JoyNano H40-T8, 1.8°, 1.68 A/phase, 1.65 Ω, 3.2 mH, 40 Ncm holding. Lead not stated (T8 screws are usually 8 mm/rev, some 2 mm): measure |
+| TMC2209 module | 1 | Ordered: BIGTREETECH TMC2209 V1.2 (sold by KINGPRINTER), Rsense 0.11 Ω, VM 5.5–28 V, logic 3.3–5 V. UART on PDN_UART (fourth pin, left row): ESP TX through 1 kΩ, ESP RX direct; DIAG on the upward pin |
+| Adjustable 3–24 V adapter, advertised maximum 5 A | 1 | Ordered; verify polarity and capacity at the selected voltage. Prefer 24 V for the motor (more torque at speed with 3.2 mH; the motor's "12 V" is nominal under a current-controlled driver; TMC2209 max 28 V) |
+| A4988/DRV8825 expansion carrier | 1 of 3 ordered | Ordered: GERUI, 12–30 V, "5 V logic", DIP microstep switches. It does not route PDN_UART or DIAG, and 5 V logic would put 5 V on DIAG/UART into the ESP32 (not 5 V tolerant): feed its logic supply from 3.3 V, set the DIP switches off (UART address 0) and wire PDN_UART and DIAG directly, or skip it |
 | XIAO nRF52840 for the bike | 1 | Additional board if the ordered one stays with the treadmill; validate ANT firmware first |
 | nRF52840 SWD programmer compatible with the toolchain | 1 shared | Check existing equipment; the current XIAO build requires SWD |
 | CYCPLUS BC2 | 2 | Ordered; independent operation remains untested |

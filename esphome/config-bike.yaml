@@ -9,6 +9,29 @@ substitutions:
   # Placeholders until the display board's free GPIOs are confirmed.
   xiao_rx_pin: GPIO44
   xiao_tx_pin: GPIO43
+  # Motor placeholders: pins until the display board's GPIOs are confirmed
+  # (avoid the display GPIO39-42/45/48, SD GPIO14-18/21, RGB LED GPIO38),
+  # mechanics until cable travel and the StallGuard threshold are measured.
+  # TMC UART: ESP TX through 1 kOhm and ESP RX directly to PDN_UART (pin 4, left row).
+  tmc_tx_pin: GPIO1
+  tmc_rx_pin: GPIO2
+  motor_step_pin: GPIO4
+  motor_dir_pin: GPIO5
+  motor_enable_pin: GPIO6
+  motor_diag_pin: GPIO7
+  # JoyNano NEMA17, 8 mm lead, rated 1.68 A. Measured cable force ~7 N
+  # (stationary); 0.8 A RMS gives ~45-60 N. The module manages ~1.2 A RMS.
+  motor_run_current: "0.8"
+  motor_homing_current: "0.3"
+  motor_stall_threshold: "60"
+  # Steps reaching the driver: 16 for an 8 mm lead, 4 for a Tr8x2 screw
+  # pulling the cable directly; both give 400 steps/mm and the same speeds
+  # (8000 steps/s = 20 mm/s, i.e. 150 rpm or 600 rpm).
+  motor_microsteps: "16"
+  # Measured cable travel ~40 mm: 0.5 mm clearance (200) + 40 mm = 16200 steps.
+  # Full sweep: 2 s at speed (8000 steps/s), 4 s in quiet mode.
+  motor_travel_steps: "16200"
+  motor_max_seek_steps: "20000"  # 50 mm: reaches the stop from anywhere
 
 packages:
   base: !include packages/bike/base.yaml
@@ -16,4 +39,6 @@ packages:
   cycling: !include packages/optional/ant-cycling.yaml
   dircon: !include packages/optional/dircon-bike.yaml
   controller: !include packages/bike/controller.yaml
+  motor: !include packages/bike/motor.yaml
+  display: !include packages/bike/display.yaml
   zwift_control: !include packages/bike/zwift-control.yaml
