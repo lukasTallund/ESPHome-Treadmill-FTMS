@@ -1,0 +1,9 @@
+# Lets the BLE link to the heart-rate strap be switched off at runtime, e.g.
+# to test whether the strap's simultaneous ANT+ (watch) and BLE (treadmill)
+# links disturb each other. Off: no heart rate on the treadmill or in Zwift.
+switch:
+  - platform: ble_client
+    ble_client_id: fit_smart
+    name: Heart Rate Strap Connection
+    icon: mdi:heart-pulse
+    restore_mode: RESTORE_DEFAULT_ON
