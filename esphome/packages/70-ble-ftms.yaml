@@ -588,18 +588,18 @@ esp32_ble_server:
                   // уровень конкретной дорожки по формуле:
                   //
                   //   target_level =
-                  //       zwift_grade
+                  //       (zwift_grade * zwift_incline_intensity / 100
+                  //        - treadmill_real_min_grade)
                   //       * treadmill_max_incline_level
-                  //       / treadmill_real_max_grade
-                  //       * zwift_incline_intensity / 100
+                  //       / (treadmill_real_max_grade - treadmill_real_min_grade)
                   //
                   // Пример: максимум дорожки 15, измеренный реальный уклон
                   // на уровне 15 равен 5%, интенсивность 100%.
                   // Тогда запрос Zwift 3% превращается в уровень 9.
                   //
                   // Спуск дорожка воспроизвести не может, поэтому отрицательный
-                  // градиент превращается в 0. Итог ограничивается выбранным
-                  // максимальным уровнем и аппаратным пределом 15.
+                  // градиент превращается в 0. The result is limited to the
+                  // configured maximum level (hardware limit 20).
                   // ------------------------------------------------------------
                   if (x[0] == 0x11 && x.size() >= 3) {
                     uint16_t raw_unsigned =
@@ -612,21 +612,23 @@ esp32_ble_server:
 
                     float max_level = id(treadmill_max_incline_level).state;
                     float real_max_grade = id(treadmill_real_max_grade).state;
+                    float real_min_grade = id(treadmill_real_min_grade).state;
                     float intensity = id(zwift_incline_intensity).state / 100.0f;
 
+                    // Map between the measured grades at level 0 and at the
+                    // maximum level; the deck is not level at level 0.
+                    float real_range = real_max_grade - real_min_grade;
                     // Защита от некорректного делителя после сброса настроек.
-                    if (real_max_grade < 0.1f)
-                      real_max_grade = 0.1f;
+                    if (real_range < 0.1f)
+                      real_range = 0.1f;
 
                     float target_level =
-                        grade_percent * max_level / real_max_grade * intensity;
+                        (grade_percent * intensity - real_min_grade) * max_level / real_range;
 
                     if (target_level < 0.0f)
                       target_level = 0.0f;
                     if (target_level > max_level)
                       target_level = max_level;
-                    if (target_level > 15.0f)
-                      target_level = 15.0f;
 
                     id(zwift_mapped_incline).publish_state(target_level);
 
@@ -634,9 +636,9 @@ esp32_ble_server:
                       id(set_incline).publish_state(target_level);
 
                     ESP_LOGI("KICKR_RUN",
-                             "Zwift %.2f%% -> level %.2f (max %.1f, real max %.1f%%, intensity %.0f%%, auto %s)",
+                             "Zwift %.2f%% -> level %.2f (max %.1f, real %.1f-%.1f%%, intensity %.0f%%, auto %s)",
                              grade_percent, target_level, max_level,
-                             real_max_grade, intensity * 100.0f,
+                             real_min_grade, real_max_grade, intensity * 100.0f,
                              id(zwift_auto_incline).state ? "ON" : "OFF");
                   }
     # === END EXPERIMENTAL_KICKR_RUN ===

@@ -254,9 +254,9 @@ number:
   #    дополнительная регулировка силы автонаклона.
   #    100% — полное рассчитанное значение, 50% — половина, 0% — всегда 0.
   #
-  # Формула:
-  #   уровень = уклон Zwift * максимальный уровень / реальный максимум
-  #             * интенсивность / 100
+  # Formula (grades measured at level 0 and at the maximum level):
+  #   level = (Zwift grade * intensity / 100 - real minimum)
+  #           * maximum level / (real maximum - real minimum)
   # ------------------------------------------------------------
   - platform: template
     name: "Treadmill Maximum Incline Level"
@@ -270,6 +270,21 @@ number:
     restore_value: yes
     initial_value: 20
 
+  # Measured belt grade at level 0 (the deck is not level at its lowest
+  # setting). Zwift grades are mapped between this and the maximum grade.
+  - platform: template
+    name: "Treadmill Real Grade At Minimum"
+    id: treadmill_real_min_grade
+    min_value: -5
+    max_value: 10
+    step: 0.1
+    unit_of_measurement: "%"
+    mode: box
+    entity_category: config
+    optimistic: true
+    restore_value: yes
+    initial_value: 1.2
+
   - platform: template
     name: "Treadmill Real Grade At Maximum"
     id: treadmill_real_max_grade
@@ -281,7 +296,7 @@ number:
     entity_category: config
     optimistic: true
     restore_value: yes
-    initial_value: 8.9
+    initial_value: 8.0
 
   - platform: template
     name: "Zwift Incline Intensity"
