@@ -1,9 +1,19 @@
 # Lets the BLE link to the heart-rate strap be switched off at runtime, e.g.
 # to test whether the strap's simultaneous ANT+ (watch) and BLE (treadmill)
 # links disturb each other. Off: no heart rate on the treadmill or in Zwift.
+# ESPHome's ble_client switch only publishes on connect/disconnect events,
+# so publish the (enabled) state at boot instead of showing OFF until then.
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: id(hr_strap_connection).publish_state(id(fit_smart).enabled);
+
 switch:
   - platform: ble_client
+    id: hr_strap_connection
     ble_client_id: fit_smart
     name: Heart Rate Strap Connection
     icon: mdi:heart-pulse
-    restore_mode: RESTORE_DEFAULT_ON
+    # Always on after boot: the client starts enabled.
+    restore_mode: ALWAYS_ON
