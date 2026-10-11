@@ -76,6 +76,77 @@ static inline bool bridge_power_page(power_state_t *state, const uint8_t page[8]
   return false;
 }
 
+// ANT+ heart rate data page 7 (battery status): byte 1 is the battery level
+// in percent, 0xFF when the strap does not report it. The page number is the
+// low seven bits of byte 0 (bit 7 toggles with each heartbeat).
+static inline bool bridge_hr_battery(const uint8_t page[8], uint8_t *percent) {
+  if ((page[0] & 0x7F) != 7 || page[1] > 100) return false;
+  *percent = page[1];
+  return true;
+}
+
+// Extended data after a received payload (S212 lib config with device ID and
+// RSSI): a flag byte, then the device ID field (number LSB, number MSB, type,
+// transmission type) and the RSSI field (type, dBm value, threshold).
+typedef struct {
+  bool has_id, has_rssi;
+  uint16_t device;
+  uint8_t type, transmission;
+  int8_t rssi;
+} bridge_ext_t;
+#define BRIDGE_EXT_DEVICE_ID 0x80
+#define BRIDGE_EXT_RSSI 0x40
+static inline bridge_ext_t bridge_ext_parse(uint8_t flags, const uint8_t *ext) {
+  bridge_ext_t out = {false, false, 0, 0, 0, 0};
+  if (flags & BRIDGE_EXT_DEVICE_ID) {
+    out.has_id = true;
+    out.device = ext[0] | (uint16_t)(ext[1] << 8);
+    out.type = ext[2];
+    out.transmission = ext[3];
+    ext += 4;
+  }
+  if ((flags & BRIDGE_EXT_RSSI) && ext[0] == 0x20) {
+    out.has_rssi = true;
+    out.rssi = (int8_t)ext[1];
+  }
+  return out;
+}
+
+// Scan reports are limited to one per device every BRIDGE_SCAN_REPEAT_MS so a
+// busy channel cannot flood the UART; the oldest entry is replaced when full.
+#define BRIDGE_SCAN_SLOTS 16
+#define BRIDGE_SCAN_REPEAT_MS 2000
+typedef struct {
+  uint16_t device[BRIDGE_SCAN_SLOTS];
+  uint8_t type[BRIDGE_SCAN_SLOTS];
+  uint32_t reported_ms[BRIDGE_SCAN_SLOTS];
+  bool used[BRIDGE_SCAN_SLOTS];
+} scan_table_t;
+static inline bool bridge_scan_should_report(scan_table_t *table, uint16_t device, uint8_t type, uint32_t now) {
+  int match = -1, free_slot = -1, oldest = -1;
+  for (int i = 0; i < BRIDGE_SCAN_SLOTS; ++i) {
+    if (!table->used[i]) {
+      if (free_slot < 0) free_slot = i;
+    } else if (table->device[i] == device && table->type[i] == type) {
+      match = i;
+      break;
+    } else if (oldest < 0 || now - table->reported_ms[i] > now - table->reported_ms[oldest]) {
+      oldest = i;
+    }
+  }
+  if (match >= 0) {
+    if (now - table->reported_ms[match] < BRIDGE_SCAN_REPEAT_MS) return false;
+    table->reported_ms[match] = now;
+    return true;
+  }
+  int slot = free_slot >= 0 ? free_slot : oldest;
+  table->used[slot] = true;
+  table->device[slot] = device;
+  table->type[slot] = type;
+  table->reported_ms[slot] = now;
+  return true;
+}
+
 static inline void bridge_tick(bridge_state_t *state, uint32_t now) {
   uint32_t elapsed = now - state->last_tick_ms;
   state->last_tick_ms = now;

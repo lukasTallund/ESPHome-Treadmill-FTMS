@@ -39,6 +39,8 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.Optional("on_heart_rate"): automation.validate_automation(single=True),
     cv.Optional("on_cadence"): automation.validate_automation(single=True),
     cv.Optional("on_power"): automation.validate_automation(single=True),
+    cv.Optional("on_battery"): automation.validate_automation(single=True),
+    cv.Optional("on_scan"): automation.validate_automation(single=True),
 }).extend(cv.COMPONENT_SCHEMA), distinct_footpod)
 
 async def to_code(config):
@@ -53,6 +55,11 @@ async def to_code(config):
     for key in ("heart_rate", "cadence"):
         if f"on_{key}" in config:
             await automation.build_automation(getattr(var, f"get_{key}_trigger")(), [(cg.float_, "x")], config[f"on_{key}"])
+    if "on_battery" in config:
+        await automation.build_automation(var.get_battery_trigger(), [(cg.float_, "x")], config["on_battery"])
+    if "on_scan" in config:
+        await automation.build_automation(var.get_scan_trigger(),
+            [(cg.int_, "device"), (cg.int_, "type"), (cg.int_, "rssi"), (cg.std_string, "page")], config["on_scan"])
     if "on_power" in config:
         await automation.build_automation(var.get_power_trigger(), [(cg.float_, "power"), (cg.float_, "cadence")],
                                           config["on_power"])

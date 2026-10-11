@@ -33,6 +33,12 @@ interval:
 
 text_sensor:
   - platform: template
+    id: ant_scan_last
+    name: ANT Scan Last Device
+    icon: mdi:radar
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
     name: "ANT Bridge Last Line"
     id: ant_last_line
     icon: "mdi:radio-tower"
@@ -40,11 +46,32 @@ text_sensor:
 
 sensor:
   - platform: template
+    id: hr_strap_battery
+    name: Heart Rate Strap Battery
+    unit_of_measurement: "%"
+    icon: mdi:battery
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
     id: heart_rate_sensor
     name: Heart Rate
     unit_of_measurement: bpm
     accuracy_decimals: 0
     update_interval: never
+
+# Background scan for any ANT+ device in range (finds unknown device IDs and
+# shows what is nearby). Off after boot; leave it off while training.
+switch:
+  - platform: template
+    name: ANT Scan
+    icon: mdi:radar
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: id(xiao_bridge).set_scan(true);
+    turn_off_action:
+      - lambda: id(xiao_bridge).set_scan(false);
 
 xiao_ant:
   id: xiao_bridge
@@ -55,3 +82,16 @@ xiao_ant:
       - sensor.template.publish:
           id: heart_rate_sensor
           state: !lambda return x;
+  on_battery:
+    then:
+      - sensor.template.publish:
+          id: hr_strap_battery
+          state: !lambda return x;
+  on_scan:
+    then:
+      - text_sensor.template.publish:
+          id: ant_scan_last
+          state: !lambda |-
+            char text[64];
+            snprintf(text, sizeof(text), "type %d, ID %d, %d dBm", type, device, rssi);
+            return std::string(text);

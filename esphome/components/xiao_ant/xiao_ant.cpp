@@ -19,6 +19,11 @@ std::string XiaoAnt::config_line() const {
   bridge_config_format(&config_, line, sizeof(line));
   return line;
 }
+void XiaoAnt::set_scan(bool scan) {
+  if (scan) config_.roles |= BRIDGE_ROLE_SCAN;
+  else config_.roles &= ~BRIDGE_ROLE_SCAN;
+  send_config_();
+}
 void XiaoAnt::send_config_() {
   config_sent_ = millis();
   if (uart_ != nullptr) uart_->write_str(config_line().c_str());
@@ -58,6 +63,18 @@ void XiaoAnt::accept_line(const std::string &line) {
   }
   ant_sensor_frame_t frame;
   ant_power_frame_t power;
+  ant_battery_frame_t battery;
+  ant_scan_frame_t scan;
+  if (bridge_battery_parse(line.c_str(), &battery)) {
+    if (hr_.enabled && (hr_.device == 0 || battery.device == hr_.device)) battery_trigger_.trigger(battery.percent);
+    return;
+  }
+  if (bridge_scan_parse(line.c_str(), &scan)) {
+    ESP_LOGI(TAG, "ANT scan: device %u type %u transmission %u RSSI %d dBm page %s", scan.device, scan.type,
+             scan.transmission, scan.rssi, scan.page);
+    scan_trigger_.trigger(scan.device, scan.type, scan.rssi, scan.page);
+    return;
+  }
   if (bridge_sensor_parse(line.c_str(), "HR", &frame) && frame.value > 0 && frame.value <= 255 &&
       update_(hr_, "Heart rate", frame.device, frame.sequence))
     heart_rate_trigger_.trigger(frame.value);

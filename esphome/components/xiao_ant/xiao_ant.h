@@ -17,6 +17,8 @@ class XiaoAnt : public Component {
   void enable_cadence(uint16_t device) { enable_(cadence_, BRIDGE_ROLE_CADENCE, device); }
   void enable_power(uint16_t device) { enable_(power_, BRIDGE_ROLE_POWER, device); }
   void enable_footpod(uint16_t device) { config_.roles |= BRIDGE_ROLE_FOOTPOD; config_.footpod = device; }
+  // Background scan for any ANT+ device; sent to the XIAO immediately.
+  void set_scan(bool scan);
   void set_uart(uart::UARTComponent *uart) { uart_ = uart; }
   void set_timeout(uint32_t timeout) { timeout_ = timeout; }
   // The XIAO keeps no configuration of its own: this line is sent at setup,
@@ -26,6 +28,10 @@ class XiaoAnt : public Component {
   Trigger<float> *get_cadence_trigger() { return &cadence_trigger_; }
   // Watts and crank RPM; both NaN when the power source expires.
   Trigger<float, float> *get_power_trigger() { return &power_trigger_; }
+  // Strap battery in percent (ANT+ HRM page 7), when the strap reports it.
+  Trigger<float> *get_battery_trigger() { return &battery_trigger_; }
+  // Device number, device type, RSSI (dBm, 0 = unknown) and the raw page.
+  Trigger<int, int, int, std::string> *get_scan_trigger() { return &scan_trigger_; }
  private:
   struct Stream { uint16_t device{0}, source{0}, sequence{0}; uint32_t updated{0}; bool enabled{false}, valid{false}, seen{false}; };
   void enable_(Stream &stream, uint8_t role, uint16_t device);
@@ -36,6 +42,8 @@ class XiaoAnt : public Component {
   uart::UARTComponent *uart_{nullptr};
   Trigger<float> heart_rate_trigger_, cadence_trigger_;
   Trigger<float, float> power_trigger_;
+  Trigger<float> battery_trigger_;
+  Trigger<int, int, int, std::string> scan_trigger_;
   uint32_t timeout_{5000}, config_sent_{0};
 };
 extern XiaoAnt *global_bridge;

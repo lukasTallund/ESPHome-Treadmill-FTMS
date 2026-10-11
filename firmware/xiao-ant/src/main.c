@@ -10,12 +10,13 @@
 
 // Roles and device IDs come from ESP32 over UART ([CFG:...]), so every board
 // runs the same image. No channel opens before the first configuration.
-// Channels: 0 footpod TX, 1 HR RX, 2 SDM cadence RX, 3 bicycle power RX.
-#define BRIDGE_CHANNELS 4
+// Channels: 0 footpod TX, 1 HR RX, 2 SDM cadence RX, 3 bicycle power RX,
+// 4 background scan (any device).
+#define BRIDGE_CHANNELS 5
 #define SDM_TYPE 124
 
 static const nrfx_uart_t uart = NRFX_UART_INSTANCE(0);
-static uint8_t rx_bytes[2], tx_buffer[160];
+static uint8_t rx_bytes[2], tx_buffer[200];
 static volatile bool tx_busy;
 static volatile uint16_t rx_head, rx_tail;
 static volatile bool rx_overflow;
@@ -28,7 +29,13 @@ static uint32_t last_cadence_ms, broadcast_failures, frames, stale_events;
 static uint32_t last_line_ms, last_uart_reset_ms, uart_resets;
 static bool cadence_valid;
 static char pending_hr[64], pending_cadence[64], pending_power[64], pending_config[96];
-static bool hr_pending, cadence_pending, power_pending, config_pending;
+static char pending_battery[32], pending_scan[64];
+static bool hr_pending, cadence_pending, power_pending, config_pending, battery_pending, scan_pending;
+// Last RSSI per channel (dBm) from extended messages, for diagnostics.
+static int8_t last_rssi[BRIDGE_CHANNELS];
+static uint32_t rssi_ms[BRIDGE_CHANNELS], battery_ms;
+static int16_t last_battery = -1;
+static scan_table_t scan_table;
 static bridge_config_t roles_config;
 // Per channel: assigned once, currently open, close requested, the device ID
 // it was opened with (0 = wildcard) and the master a wildcard paired with.
@@ -102,8 +109,8 @@ void app_error_handler_bare(uint32_t error) { check(error); }
 void app_error_fault_handler(uint32_t id, uint32_t pc, uint32_t info) { fault(id, pc, info); }
 void assert_nrf_callback(uint16_t line, const uint8_t *file) { (void)line; (void)file; check(1); }
 
-static void assign_receiver(uint8_t channel, uint16_t period) {
-  check(sd_ant_channel_assign(channel, CHANNEL_TYPE_SLAVE, 0, 0));
+static void assign_receiver(uint8_t channel, uint16_t period, uint8_t ext_assign) {
+  check(sd_ant_channel_assign(channel, CHANNEL_TYPE_SLAVE, 0, ext_assign));
   check(sd_ant_channel_radio_freq_set(channel, 57));
   check(sd_ant_channel_period_set(channel, period));
   // Search at low priority so a missing HRM cannot starve footpod TX.
@@ -115,8 +122,10 @@ static uint16_t chip_footpod_id(void) {
   return id ? id : 1;
 }
 static bool wanted(uint8_t channel, uint16_t *device) {
-  static const uint8_t roles[BRIDGE_CHANNELS] = {BRIDGE_ROLE_FOOTPOD, BRIDGE_ROLE_HR, BRIDGE_ROLE_CADENCE, BRIDGE_ROLE_POWER};
-  const uint16_t ids[BRIDGE_CHANNELS] = {roles_config.footpod ? roles_config.footpod : chip_footpod_id(), roles_config.hr, roles_config.cadence, roles_config.power};
+  static const uint8_t roles[BRIDGE_CHANNELS] = {BRIDGE_ROLE_FOOTPOD, BRIDGE_ROLE_HR, BRIDGE_ROLE_CADENCE,
+                                                 BRIDGE_ROLE_POWER, BRIDGE_ROLE_SCAN};
+  const uint16_t ids[BRIDGE_CHANNELS] = {roles_config.footpod ? roles_config.footpod : chip_footpod_id(), roles_config.hr,
+                                         roles_config.cadence, roles_config.power, 0};
   *device = ids[channel];
   return roles_config.roles & roles[channel];
 }
@@ -154,10 +163,13 @@ static void sync_channel(uint8_t channel) {
     check(sd_ant_channel_id_set(0, device, SDM_TYPE, 1));
     check(ant_sdm_sens_open(&footpod));
   } else {
-    static const uint8_t types[BRIDGE_CHANNELS] = {0, 120, SDM_TYPE, 11};
+    // Device type 0 on the scan channel is a wildcard for any device type.
+    static const uint8_t types[BRIDGE_CHANNELS] = {0, 120, SDM_TYPE, 11, 0};
     // ANT+ Bicycle Power (device type 11) broadcasts at 8182/32768 s.
-    static const uint16_t periods[BRIDGE_CHANNELS] = {0, 8070, 8134, 8182};
-    if (!assigned[channel]) assign_receiver(channel, periods[channel]);
+    static const uint16_t periods[BRIDGE_CHANNELS] = {0, 8070, 8134, 8182, 8192};
+    // The scan channel keeps searching in the background instead of locking
+    // on to the first device, so it reports every device it hears.
+    if (!assigned[channel]) assign_receiver(channel, periods[channel], channel == 4 ? EXT_PARAM_ALWAYS_SEARCH : 0);
     check(sd_ant_channel_id_set(channel, device, types[channel], 0));
     check(sd_ant_channel_open(channel));
   }
@@ -197,6 +209,8 @@ static void radio_setup(void) {
   check(sd_ant_enable(&config));
   static const uint8_t network_key[8] = BRIDGE_NETWORK_KEY;
   check(sd_ant_network_address_set(0, network_key));
+  // Received messages carry the sender's channel ID and RSSI.
+  check(sd_ant_lib_config_set(ANT_LIB_CONFIG_MESG_OUT_INC_DEVICE_ID | ANT_LIB_CONFIG_MESG_OUT_INC_RSSI));
 }
 static void read_uart(uint32_t now) {
   static char line[64];
@@ -250,7 +264,24 @@ static void ant_events(uint32_t now) {
       if (event.event == EVENT_TRANSFER_TX_FAILED) ++broadcast_failures;
     } else if (event.event == EVENT_RX) {
       uint8_t *data = event.message.ANT_MESSAGE_aucPayload;
-      if (event.channel == 1 && data[7]) {
+      bridge_ext_t ext = bridge_ext_parse(event.message.ANT_MESSAGE_ucExtMesgBF, event.message.ANT_MESSAGE_aucExtData);
+      if (ext.has_rssi) { last_rssi[event.channel] = ext.rssi; rssi_ms[event.channel] = now; }
+      uint8_t battery;
+      if (event.channel == 1 && bridge_hr_battery(data, &battery) &&
+          (battery != last_battery || now - battery_ms >= 60000) && !battery_pending) {
+        last_battery = battery;
+        battery_ms = now;
+        snprintf(pending_battery, sizeof(pending_battery), "[HRB:%u:%u]\n", source_id(1, roles_config.hr), battery);
+        battery_pending = true;
+      }
+      if (event.channel == 4) {
+        if (ext.has_id && !scan_pending && bridge_scan_should_report(&scan_table, ext.device, ext.type, now)) {
+          snprintf(pending_scan, sizeof(pending_scan), "[SCAN:%u:%u:%u:%d:%02X%02X%02X%02X%02X%02X%02X%02X]\n",
+                   ext.device, ext.type, ext.transmission, ext.has_rssi ? ext.rssi : 0,
+                   data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]);
+          scan_pending = true;
+        }
+      } else if (event.channel == 1 && data[7]) {
         snprintf(pending_hr, sizeof(pending_hr), "[HR:%u:%u:%u]\n", source_id(1, roles_config.hr), data[7], hr_sequence);
         hr_pending = true;
       } else if (event.channel == 2 && (data[0] == 2 || data[0] == 3)) {
@@ -304,17 +335,33 @@ int main(void) {
     if (cadence_pending && send_line(pending_cadence)) { cadence_pending = false; ++cadence_sequence; }
     if (power_pending && send_line(pending_power)) { power_pending = false; ++power_sequence; }
     if (config_pending && send_line(pending_config)) config_pending = false;
+    if (battery_pending && send_line(pending_battery)) battery_pending = false;
+    if (scan_pending && send_line(pending_scan)) scan_pending = false;
     bool stale = bridge_stale(&state, now);
     if (stale && !was_stale) ++stale_events;
     was_stale = stale;
     if (now - diagnostic >= 5000) {
       diagnostic = now;
-      char line[160];
+      // Channel states (0 off, 1 assigned, 2 searching, 3 tracking) and the
+      // receive channels' recent RSSI, to tell missing devices from weak links.
+      char status[BRIDGE_CHANNELS + 1], rssi[48];
+      size_t used = 0;
+      for (uint8_t c = 0; c < BRIDGE_CHANNELS; ++c) {
+        uint8_t channel_status = 0;
+        if (assigned[c]) check(sd_ant_channel_status_get(c, &channel_status));
+        status[c] = (char)('0' + (channel_status & STATUS_CHANNEL_STATE_MASK));
+        if (c == 0) continue;
+        bool fresh = rssi_ms[c] && now - rssi_ms[c] < 10000;
+        used += snprintf(rssi + used, sizeof(rssi) - used, fresh ? "%s%d" : "%s-", c > 1 ? "," : "", last_rssi[c]);
+      }
+      status[BRIDGE_CHANNELS] = 0;
+      char line[200];
       snprintf(line, sizeof(line),
-               "[ANT%s frames=%lu stale_events=%lu event=%lu broadcast_failures=%lu roles=%02X uart_resets=%lu]\n",
+               "[ANT%s frames=%lu stale_events=%lu event=%lu broadcast_failures=%lu roles=%02X uart_resets=%lu"
+               " ch_status=%s rssi=%s]\n",
                stale ? " STALE" : "", (unsigned long)frames, (unsigned long)stale_events,
                (unsigned long)stale_events, (unsigned long)broadcast_failures, roles_config.roles,
-               (unsigned long)uart_resets);
+               (unsigned long)uart_resets, status, rssi);
       send_line(line);
     }
   }

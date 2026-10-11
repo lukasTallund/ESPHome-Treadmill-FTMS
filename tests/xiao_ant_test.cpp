@@ -96,7 +96,8 @@ static void config_tests() {
   assert(bridge_config_parse(line, &parsed));
   assert(parsed.roles == config.roles && parsed.hr == 0 && parsed.cadence == 0 && parsed.power == 54321 &&
          parsed.footpod == 23063);
-  for (auto bad : {"[CFG:10:0:0:0:0]", "[CFG:0F:0:0:0]", "[CFG:0F:0:0:0:65536]", "[CFG:0F:0:0:0:0]x",
+  assert(bridge_config_parse("[CFG:1F:0:0:0:0]", &parsed) && parsed.roles == 0x1F);  // scan role fits
+  for (auto bad : {"[CFG:100:0:0:0:0]", "[CFG:0F:0:0:0]", "[CFG:0F:0:0:0:65536]", "[CFG:0F:0:0:0:0]x",
                    "[CFG:0F:-1:0:0:0]", "[TM:00850:0000:00152:03]"})
     assert(!bridge_config_parse(bad, &parsed));
 
@@ -133,6 +134,68 @@ static void config_tests() {
   esphome::xiao_ant::XiaoAnt unconfigured;
   unconfigured.setup(); // No UART: nothing to send, nothing enabled.
   assert(unconfigured.config_line() == "[CFG:00:0:0:0:0]\n");
+}
+
+static void extension_tests() {
+  // Strap battery (HR page 7) and extended data in the firmware.
+  uint8_t percent = 0;
+  const uint8_t battery_page[8] = {0x87, 64, 0x1F, 0x23, 0, 0, 0, 70};
+  assert(bridge_hr_battery(battery_page, &percent) && percent == 64);
+  const uint8_t unknown[8] = {0x07, 0xFF, 0, 0, 0, 0, 0, 70};
+  const uint8_t hr_page[8] = {0x04, 0, 0, 0, 0, 0, 0, 70};
+  assert(!bridge_hr_battery(unknown, &percent) && !bridge_hr_battery(hr_page, &percent));
+  const uint8_t ext[7] = {0x7E, 0xF9, 120, 0x01, 0x20, (uint8_t)-55, 0};
+  auto both = bridge_ext_parse(BRIDGE_EXT_DEVICE_ID | BRIDGE_EXT_RSSI, ext);
+  assert(both.has_id && both.device == 0xF97E && both.type == 120 && both.transmission == 1);
+  assert(both.has_rssi && both.rssi == -55);
+  auto rssi_only = bridge_ext_parse(BRIDGE_EXT_RSSI, ext + 4);
+  assert(!rssi_only.has_id && rssi_only.has_rssi && rssi_only.rssi == -55);
+  assert(!bridge_ext_parse(0, ext).has_id && !bridge_ext_parse(0, ext).has_rssi);
+
+  // Scan rate limit: once per device every 2 s; a full table evicts the oldest.
+  scan_table_t table{};
+  assert(bridge_scan_should_report(&table, 1, 120, 0));
+  assert(!bridge_scan_should_report(&table, 1, 120, 1999));
+  assert(bridge_scan_should_report(&table, 1, 11, 1999));  // same number, other device type
+  assert(bridge_scan_should_report(&table, 1, 120, 2000));
+  for (uint16_t d = 100; d < 100 + BRIDGE_SCAN_SLOTS; ++d) assert(bridge_scan_should_report(&table, d, 124, 3000 + d));
+  assert(bridge_scan_should_report(&table, 1, 120, 3500));  // evicted, reported again
+
+  // UART lines on the ESP32 side.
+  ant_battery_frame_t battery;
+  assert(bridge_battery_parse("[HRB:63870:64]", &battery) && battery.device == 63870 && battery.percent == 64);
+  for (auto bad : {"[HRB:63870:101]", "[HRB:0:50]", "[HRB:63870:50]x", "[HRB:63870]"})
+    assert(!bridge_battery_parse(bad, &battery));
+  ant_scan_frame_t scan;
+  assert(bridge_scan_parse("[SCAN:63870:120:1:-55:0400000000000046]", &scan));
+  assert(scan.device == 63870 && scan.type == 120 && scan.transmission == 1 && scan.rssi == -55);
+  assert(std::string(scan.page) == "0400000000000046");
+  assert(bridge_scan_parse("[SCAN:5:11:5:0:10FF5AFF3412C800]", &scan) && scan.rssi == 0);
+  for (auto bad : {"[SCAN:1:2:3:-55:04000000000000]", "[SCAN:1:2:3:-55:0400000000000046]x",
+                   "[SCAN:1:2:3:x:0400000000000046]", "[SCAN:1:2:3:-55:04000000000000zz]"})
+    assert(!bridge_scan_parse(bad, &scan));
+
+  esphome::uart::UARTComponent uart;
+  esphome::xiao_ant::XiaoAnt bridge;
+  bridge.set_uart(&uart);
+  bridge.enable_heart_rate(63870);
+  float battery_level = NAN;
+  int scans = 0, scan_type = 0;
+  std::string scan_page;
+  bridge.get_battery_trigger()->add_callback([&](float x) { battery_level = x; });
+  bridge.get_scan_trigger()->add_callback([&](int, int type, int, std::string page) { ++scans; scan_type = type; scan_page = page; });
+  bridge.setup();
+  bridge.accept_line("[HRB:11111:20]");  // another strap
+  assert(std::isnan(battery_level));
+  bridge.accept_line("[HRB:63870:64]");
+  assert(battery_level == 64);
+  bridge.accept_line("[SCAN:54321:11:5:-70:10FF5AFF3412C800]");
+  assert(scans == 1 && scan_type == 11 && scan_page == "10FF5AFF3412C800");
+  uart.written.clear();
+  bridge.set_scan(true);
+  assert(uart.written == "[CFG:11:63870:0:0:0]\n");
+  bridge.set_scan(false);
+  assert(uart.written.substr(uart.written.size() - 21) == "[CFG:01:63870:0:0:0]\n");
 }
 
 static void freshness_tests() {
@@ -209,6 +272,7 @@ int main() {
   bridge_tests();
   power_page_tests();
   config_tests();
+  extension_tests();
   freshness_tests();
   std::cout << "xiao_ant_test passed\n";
 }

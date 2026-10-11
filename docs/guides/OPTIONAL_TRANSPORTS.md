@@ -99,6 +99,7 @@ XIAO uses S212 7.0.1 with nRF5 SDK 17.1.0. Its firmware runs independently of ES
 - ANT channel 1: HR reception from the configured strap (device type 120).
 - ANT channel 2: optional standard SDM cadence reception (device type 124).
 - ANT channel 3: optional ANT+ Bicycle Power reception (device type 11), e.g. the Favero MX-1, which broadcasts ANT+ and BLE in parallel.
+- ANT channel 4: optional background scan (any device type), switched with the "ANT Scan" switch in Home Assistant; it reports every ANT+ device in range with its ID, type and RSSI ("ANT Scan Last Device" and the log). Use it to find unknown device IDs and leave it off while training.
 
 Both boards run the same firmware image. ESPHome's `xiao_ant` component decides the roles and sends them over UART: the treadmill enables the footpod and HR, the bike HR and bicycle power without a footpod. In ESPHome, a device ID of 0 (or omitted) disables a role and `any` pairs with any device of the type. The pedal's ANT device ID is still unknown, so the bike configurations use `any` and log the real ID once the pedals are found.
 
@@ -131,11 +132,13 @@ XIAO -> ESP32: [ANT CFG roles=0B hr=0 cadence=0 power=0 footpod=23063]
 XIAO -> ESP32: [HR:12345:150:42]
 XIAO -> ESP32: [CAD:12345:1700:42]
 XIAO -> ESP32: [PWR:54321:250:90:42]
+XIAO -> ESP32: [HRB:63870:64]
+XIAO -> ESP32: [SCAN:63870:120:1:-55:0400000000000046]
 XIAO -> ESP32: [ANT BOOT node_start=ok ...]
 XIAO -> ESP32: [ANT frames=42 stale_events=0 event=0 broadcast_failures=0]
 ```
 
-TM speed is in **0.01 km/h**, incline in tenths of a controller level and distance in metres. TM flags retain their existing meaning. HR fields are device ID, bpm and a wrapping 16-bit sequence. CAD fields are device ID, **total steps/minute × 10** and sequence. Thus 1700 means 170 steps/minute, converted to 85 strides/minute for the standard ANT SDM profile. PWR fields are device ID, watts (0–4000), crank cadence in RPM (255 = unavailable) and sequence. Missing power expires after five seconds or on `ANT BOOT`. CFG fields are a hex role mask (1 HR, 2 SDM cadence, 4 bicycle power, 8 footpod transmission), then the HR, cadence, power and footpod device IDs. A receive ID of 0 is an ANT wildcard: the XIAO then reports the paired device's real ID in HR/CAD/PWR lines. A footpod ID of 0 is derived from the chip. The XIAO applies only changes and acknowledges them with `ANT CFG`; until the first CFG, no ANT channel is open.
+TM speed is in **0.01 km/h**, incline in tenths of a controller level and distance in metres. TM flags retain their existing meaning. HR fields are device ID, bpm and a wrapping 16-bit sequence. CAD fields are device ID, **total steps/minute × 10** and sequence. Thus 1700 means 170 steps/minute, converted to 85 strides/minute for the standard ANT SDM profile. PWR fields are device ID, watts (0–4000), crank cadence in RPM (255 = unavailable) and sequence. Missing power expires after five seconds or on `ANT BOOT`. HRB is the strap's battery in percent (ANT+ HRM page 7), sent on change and at most once a minute otherwise; the treadmill shows it as "Battery Level" and on the Nextion Bluetooth page. SCAN reports a device heard by the background scan: device number, device type, transmission type, RSSI in dBm (0 if unknown) and the raw 8-byte page in hex, at most once per device every 2 s. The diagnostic line also carries `uart_resets` (the XIAO restarts its UART receiver after 6 s without a valid line), `ch_status` (one digit per ANT channel: 0 off, 1 assigned, 2 searching, 3 tracking; shown as "ANT Channel Status") and `rssi` (recent dBm of the HR, cadence, power and scan channels, `-` if none in the last 10 s). CFG fields are a hex role mask (1 HR, 2 SDM cadence, 4 bicycle power, 8 footpod transmission, 10 background scan), then the HR, cadence, power and footpod device IDs. A receive ID of 0 is an ANT wildcard: the XIAO then reports the paired device's real ID in HR/CAD/PWR lines. A footpod ID of 0 is derived from the chip. The XIAO applies only changes and acknowledges them with `ANT CFG`; until the first CFG, no ANT channel is open.
 
 The footpod transmits at the profile's cadence independently of 700 ms UART arrivals. After 2.5 seconds without valid TM telemetry, transmitted speed becomes zero. ANT distance and time counters remain cumulative across ESPHome workout resets. Incline is received for compatibility but is not transmitted as a footpod field. The bridge does not send motor commands to ESP32.
 

@@ -204,7 +204,10 @@ display:
                 sprintf(hr_str, "%.0f", id(heart_rate_sensor).state);
                 id(display_nextion).set_component_text("bluetooth.bpm", hr_str);
                 id(display_nextion).set_component_text("bluetooth.name_bt", "ANT+ HRM");
-                id(display_nextion).set_component_text("bluetooth.battery", "-");
+                char battery[12] = "-";
+                if (std::isfinite(id(battery_level_sensor).state))
+                  sprintf(battery, "%.0f%%", id(battery_level_sensor).state);
+                id(display_nextion).set_component_text("bluetooth.battery", battery);
                 id(display_nextion).set_component_text("bluetooth.status_bt", "connected");
               } else {
                 id(display_nextion).set_component_text("bluetooth.bpm", "");
