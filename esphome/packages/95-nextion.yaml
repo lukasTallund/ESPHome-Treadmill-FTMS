@@ -197,6 +197,22 @@ display:
 
             // 2. Обновляем Bluetooth-страницу (page 19) каждую секунду
             if (id(current_page) == 19) {
+            #ifdef USE_XIAO_ANT
+              // Heart rate arrives over ANT+ via the XIAO; no BLE battery or model.
+              if (std::isfinite(id(heart_rate_sensor).state)) {
+                char hr_str[10];
+                sprintf(hr_str, "%.0f", id(heart_rate_sensor).state);
+                id(display_nextion).set_component_text("bluetooth.bpm", hr_str);
+                id(display_nextion).set_component_text("bluetooth.name_bt", "ANT+ HRM");
+                id(display_nextion).set_component_text("bluetooth.battery", "-");
+                id(display_nextion).set_component_text("bluetooth.status_bt", "connected");
+              } else {
+                id(display_nextion).set_component_text("bluetooth.bpm", "");
+                id(display_nextion).set_component_text("bluetooth.name_bt", "-");
+                id(display_nextion).set_component_text("bluetooth.battery", "-");
+                id(display_nextion).set_component_text("bluetooth.status_bt", "disconnected");
+              }
+            #else
               if (id(fit_smart).connected()) {
                 char buf[12];
                 sprintf(buf, "%.0f%%", id(battery_level_sensor).state);
@@ -212,4 +228,5 @@ display:
                 id(display_nextion).set_component_text("bluetooth.name_bt", "-");
                 id(display_nextion).set_component_text("bluetooth.battery", "-");
               }
+            #endif
             }

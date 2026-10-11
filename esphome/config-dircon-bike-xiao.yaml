@@ -4,7 +4,9 @@
 substitutions:
   favero_ble_mac: "E8:2B:70:65:53:88"
   ant_hr_device_id: "63870"      # HRM-Pro, found with "any" on 2026-10-11
-  ant_cadence_device_id: "0"
+  # Testing whether the HRM-Pro broadcasts standard ANT+ SDM cadence: "any"
+  # logs the device if found ("Running cadence from ANT device ...").
+  ant_cadence_device_id: any
   # Same ID as the old esp32-ant footpod, so the watch keeps its pairing.
   # Set "0" to stop the footpod (e.g. to test Running Dynamics without it).
   ant_footpod_device_id: "23063"

@@ -56,6 +56,54 @@ sensor:
     accuracy_decimals: 1
     update_interval: never
 
+# Display handling mirroring the BLE strap's on_connect/on_disconnect
+# (packages/70-ble-ftms.yaml): status, the "connected" pop-up on the main
+# page, program button opacity and the Bluetooth settings page.
+script:
+  - id: ant_hr_connected
+    mode: restart
+    then:
+      - text_sensor.template.publish:
+          id: connection_status
+          state: "Подключен"
+      - lambda: |-
+          id(display_nextion).send_command_printf("hr=1");
+          id(display_nextion).set_component_text("bluetooth.status_bt", "connected");
+      - if:
+          condition:
+            lambda: 'return id(current_page) == 0;'
+          then:
+            - lambda: |-
+                id(display_nextion).send_command_printf("p_error.pic=15");
+                id(display_nextion).send_command_printf("vis p_error,1");
+            - delay: 3000ms
+            - lambda: |-
+                id(display_nextion).send_command_printf("vis p_error,0");
+                id(display_nextion).send_command_printf("mainPage.bhr_zone.aph=127");
+                id(display_nextion).send_command_printf("mainPage.bhiit.aph=127");
+  - id: ant_hr_disconnected
+    mode: restart
+    then:
+      - script.stop: ant_hr_connected
+      - text_sensor.template.publish:
+          id: connection_status
+          state: "Отключено"
+      - lambda: |-
+          if (id(current_page) == 1) {
+            id(display_nextion).set_component_text("b0", "-");
+            id(display_nextion).send_command_printf("b0.pic=7");
+          }
+          id(display_nextion).send_command_printf("hr=0");
+          if (id(current_page) == 0) {
+            id(display_nextion).send_command_printf("vis p_error,0");
+            id(display_nextion).send_command_printf("mainPage.bhr_zone.aph=80");
+            id(display_nextion).send_command_printf("mainPage.bhiit.aph=80");
+          }
+          id(display_nextion).set_component_text("bluetooth.battery", "-");
+          id(display_nextion).set_component_text("bluetooth.bpm", "");
+          id(display_nextion).set_component_text("bluetooth.name_bt", "-");
+          id(display_nextion).set_component_text("bluetooth.status_bt", "disconnected");
+
 xiao_ant:
   id: xiao_bridge
   uart_id: uart_treadlink
@@ -66,13 +114,13 @@ xiao_ant:
     then:
       - lambda: |-
           id(heart_rate_sensor).publish_state(x);
-          id(connection_status).publish_state(std::isfinite(x) ? "Подключен" : "Отключено");
-          id(display_nextion).send_command_printf("hr=%d", std::isfinite(x) ? 1 : 0);
-          if (id(current_page) == 0) {
-            int opacity = std::isfinite(x) ? 127 : 80;
-            id(display_nextion).send_command_printf("mainPage.bhr_zone.aph=%d", opacity);
-            id(display_nextion).send_command_printf("mainPage.bhiit.aph=%d", opacity);
-          }
+          // Treat the ANT stream becoming valid/invalid like the BLE strap's
+          // connect/disconnect, so the display reacts once per change.
+          static bool connected = false;
+          if (std::isfinite(x) == connected) return;
+          connected = std::isfinite(x);
+          if (connected) id(ant_hr_connected).execute();
+          else id(ant_hr_disconnected).execute();
   on_cadence:
     then:
       - sensor.template.publish:
