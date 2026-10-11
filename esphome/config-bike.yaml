@@ -31,6 +31,7 @@ substitutions:
   # Measured cable travel ~40 mm: 0.5 mm clearance (200) + 40 mm = 16200 steps.
   # Full sweep: 2 s at speed (8000 steps/s), 4 s in quiet mode.
   motor_travel_steps: "16200"
+  motor_travel_mm: "40.5"        # the same default for the runtime "Motor Travel" number
   motor_max_seek_steps: "20000"  # 50 mm: reaches the stop from anywhere
 
 packages:

@@ -19,7 +19,13 @@ XIAO firmware includes ANT heart-rate and ANT+ Bicycle Power reception, neither 
 | `config-dircon-bike-xiao-ant.example.yaml` | Treadmill | As above with HR and pedals over ANT+ via the treadmill XIAO | Compiles; untested |
 | `config-bike.yaml` | Bike | HR and pedals over ANT+ via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control, resistance controller and TMC2209 stepper with StallGuard homing; no BLE server | Compiles; untested; pins and mechanics are placeholders |
 
+| `config-bike-servo.yaml` | Bike | As `config-bike.yaml`, with a hobby servo (e.g. DS3245SG, 270°) on the cable instead of the stepper, to test the whole system before the stepper is fitted | Compiles; untested |
+
 Hardware tests for each part are listed in [the bike hardware test checklist](BIKE_HARDWARE_TESTS.md).
+
+Servo alternative (`packages/bike/servo.yaml`): a servo knows its absolute position, so it needs no homing; the controller's 0–100 % maps linearly to a pulse width between "Servo Pulse At 0%" (slack) and "Servo Pulse At 100%" (full resistance), with a speed limit ("Servo Speed", %/s) so shifts do not jerk the cable. The DS3245SG gives about 35 kg·cm (3.4 Nm) at 5 V, roughly 130 N on a 25 mm arm against the measured 7–30 N, and its 2 µs dead band is about 0.3°. A 25 mm arm covers the 4 cm cable travel in about 90° of its 270°. Calibration: turn on "Servo Calibration Mode" (the slider starts at the current pulse, so nothing jumps), move "Servo Jog Pulse" to the slack end and press "Set Servo 0% Here", then to full resistance short of the end stop and press "Set Servo 100% Here". The stepper has the same: after homing, "Motor Calibration Mode", "Motor Jog Position" (mm from the stop) and "Set Motor 100% Here", stored in the runtime "Motor Travel" number.
+
+Also needed for the servo: its own 5–7.4 V supply rated at least 5 A (stall current 3.5 A at 5 V, 5.8 A at 8.4 V), for example a buck converter from the 24 V adapter, never the ESP32 board's 5 V; a 470–1000 µF capacitor at the servo's supply; a shared ground with the ESP32; the 3.3 V signal is normally accepted by hobby servos. Mechanically: a bracket for the 40 × 20 mm body, the included 25T metal horn and a clamp to fix the cable to the horn.
 
 The motor and controller will be added only to `config-bike.yaml` as optional packages.
 

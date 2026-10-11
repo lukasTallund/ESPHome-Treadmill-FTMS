@@ -63,12 +63,22 @@ Wiring (BTT TMC2209 V1.2): STEP, DIR, EN (active low), DIAG (upward pin) to the 
 - [ ] **Quiet Motor** on: near-silent StealthChop moves at `quiet_speed`. Off: faster moves; confirm SpreadCycle above `spreadcycle_speed` is not unpleasantly loud and has no step loss.
 - [ ] Highest reliable `speed` without missed steps (ESPHome's a4988 stepping is loop-driven; verify 8000 steps/s is achievable, otherwise lower it).
 
+## 5b. Servo instead of the stepper (`config-bike-servo.yaml`)
+
+- [ ] Servo powered from its own 5–7.4 V supply (≥5 A) with a capacitor and a ground shared with the ESP32; signal on `servo_pin`.
+- [ ] Without the cable: "Servo Calibration Mode" on, move "Servo Jog Pulse": smooth movement, no jitter at rest; "Servo Pulse" follows.
+- [ ] With the cable: find the slack end ("Set Servo 0% Here") and full resistance short of the end stop ("Set Servo 100% Here").
+- [ ] Calibration off: Resistance Up/Down and Zwift move between those ends at "Servo Speed"; the servo holds against pedalling without buzzing or getting hot.
+- [ ] "Resistance Servo" off: note whether this servo holds or relaxes without pulses.
+- [ ] After a reboot the servo goes to the controller's position (0 % by default, slack) without pulling.
+
 ## 6. StallGuard homing threshold
 
 - [ ] Watch `Resistance Motor StallGuard` (SG_RESULT) while homing at `homing_speed`: note the value moving freely and when pressed against the stop.
 - [ ] Set `motor_stall_threshold` so that `2 × threshold` lies between those values (SG_RESULT below it means stall). Higher = more sensitive.
 - [ ] Repeat homing 20 times from different positions: zero lands within a few steps of the same physical point (compare with a mark or the switch); no false stall during the release move or the first 300 ms (`stall_blanking`).
 - [ ] Lower `motor_homing_current` until stall detection is clean but the motor still moves the carriage reliably; the stop must take the force without damage.
+- [ ] Calibrate travel: after homing, "Motor Calibration Mode" on, move "Motor Jog Position" to full resistance short of the end stop, "Set Motor 100% Here"; check "Motor Travel" is restored after a reboot.
 - [ ] Decide whether a home switch is still needed (plan recommends one initially); it can be added as `home_pin` alongside StallGuard. With a switch: a press while homed must report `Position lost` and stop.
 
 ## 7. Cable mechanism

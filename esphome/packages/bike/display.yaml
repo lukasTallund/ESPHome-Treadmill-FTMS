@@ -71,7 +71,7 @@ display:
       std::string motor = id(resistance_motor_state).has_state() ? id(resistance_motor_state).state : "";
       const char *label = mode == "ERG" ? "ERG" : mode == "Simulation" ? "SIM" : "MANUAL";
       it.print(6, 2, id(font_medium), id(color_accent), TextAlign::TOP_LEFT, label);
-      if (motor != "Homed")
+      if (motor != "Homed" && motor != "Ready")
         it.print(314, 4, id(font_small), id(color_warning), TextAlign::TOP_RIGHT, motor.c_str());
       value(id(cycling_power).state, "%.0f", text, sizeof(text));
       it.print(6, 30, id(font_large), TextAlign::TOP_LEFT, text);

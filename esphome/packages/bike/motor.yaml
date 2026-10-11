@@ -70,8 +70,81 @@ button:
     name: Home Resistance
     on_press:
       - lambda: id(resistance_actuator).home();
+  # Calibration: home, turn on "Motor Calibration Mode", move "Motor Jog
+  # Position" to full resistance (short of the end stop), then save it.
+  - platform: template
+    name: Set Motor 100% Here
+    entity_category: config
+    on_press:
+      - if:
+          condition:
+            lambda: return std::isfinite(id(resistance_actuator).position_mm());
+          then:
+            - number.set:
+                id: motor_travel
+                value: !lambda return id(resistance_actuator).position_mm();
+
+number:
+  # Full resistance (100 %) in mm from the slack-cable stop; restored after
+  # boot and editable at runtime. 0 % is the clearance from the stop.
+  - platform: template
+    id: motor_travel
+    name: Motor Travel
+    unit_of_measurement: mm
+    min_value: 1
+    max_value: 100
+    step: 0.1
+    mode: box
+    entity_category: config
+    optimistic: true
+    restore_value: yes
+    initial_value: ${motor_travel_mm}
+    on_value:
+      - lambda: id(resistance_actuator).set_travel_mm(x);
+  - platform: template
+    id: motor_jog_position
+    name: Motor Jog Position
+    unit_of_measurement: mm
+    min_value: 0
+    max_value: 50
+    step: 0.5
+    mode: slider
+    entity_category: config
+    optimistic: true
+    restore_value: no
+    initial_value: 0
+    on_value:
+      - lambda: id(resistance_actuator).jog_to_mm(x);
+
+sensor:
+  - platform: template
+    name: Motor Position
+    unit_of_measurement: mm
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: 1s
+    lambda: return id(resistance_actuator).position_mm();
 
 switch:
+  # Overrides the controller while on (only moves once homed); off at boot.
+  # Turning it on starts the jog slider at the current position.
+  - platform: template
+    name: Motor Calibration Mode
+    icon: mdi:tune-vertical
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          float mm = id(resistance_actuator).position_mm();
+          if (std::isfinite(mm)) {
+            auto call = id(motor_jog_position).make_call();
+            call.set_value(std::round(mm * 2.0f) / 2.0f);
+            call.perform();
+          }
+          id(resistance_actuator).set_calibration(true);
+    turn_off_action:
+      - lambda: id(resistance_actuator).set_calibration(false);
   - platform: template
     name: Quiet Motor
     icon: mdi:volume-off

@@ -89,6 +89,11 @@ class Homing {
   float percent_at(int32_t position) const {
     return (position - s_.clearance_steps) * 100.0f / (s_.travel_steps - s_.clearance_steps);
   }
+  // Full resistance (100 %) in steps from the stop, e.g. from calibration;
+  // kept beyond the clearance so 0 % and 100 % stay distinct.
+  void set_travel(int32_t steps) { s_.travel_steps = std::max(steps, s_.clearance_steps + 1); }
+  int32_t travel() const { return s_.travel_steps; }
+  int32_t max_seek() const { return s_.max_seek_steps; }
   State state() const { return state_; }
   bool homed() const { return state_ == State::HOMED; }
 

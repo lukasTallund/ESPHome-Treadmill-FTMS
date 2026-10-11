@@ -1,0 +1,24 @@
+# Standalone smart bike with a hobby servo on the resistance cable instead of
+# the stepper (packages/bike/servo.yaml). Same features otherwise.
+substitutions:
+  device_name: bike
+  ant_hr_device_id: any
+  ant_power_device_id: any
+  # Placeholders until the display board's free GPIOs are confirmed.
+  xiao_rx_pin: GPIO44
+  xiao_tx_pin: GPIO43
+  servo_pin: GPIO4
+  # Conservative start (about 80 degrees of the 270-degree travel); set the
+  # real slack and full-resistance pulses with the "Servo Pulse" numbers.
+  servo_pulse_min: "1200"
+  servo_pulse_max: "1800"
+
+packages:
+  base: !include packages/bike/base.yaml
+  xiao: !include packages/bike/xiao.yaml
+  cycling: !include packages/optional/ant-cycling.yaml
+  dircon: !include packages/optional/dircon-bike.yaml
+  controller: !include packages/bike/controller.yaml
+  servo: !include packages/bike/servo.yaml
+  display: !include packages/bike/display.yaml
+  zwift_control: !include packages/bike/zwift-control.yaml

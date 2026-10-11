@@ -1,0 +1,185 @@
+# Resistance actuator alternative to motor.yaml: a hobby servo on the cable
+# (e.g. DS3245SG, 270 degrees over 500-2500 us). A servo knows its absolute
+# position, so no homing is needed. The controller's 0-100 % maps linearly to
+# a pulse width between two calibrated values; 0 % must be the slack-cable end.
+# Power the servo from its own 5-7.4 V supply (stall current 3.5-5.8 A) with a
+# shared ground, never from the ESP32 board.
+output:
+  - platform: ledc
+    id: resistance_servo_pwm
+    pin: ${servo_pin}
+    frequency: 50 Hz
+
+number:
+  # Calibrate on the mechanism: lowest resistance (slack) and full resistance.
+  # 100 % may be below 0 % if the servo turns the other way.
+  - platform: template
+    id: servo_pulse_min
+    name: Servo Pulse At 0%
+    unit_of_measurement: us
+    min_value: 500
+    max_value: 2500
+    step: 5
+    mode: box
+    entity_category: config
+    optimistic: true
+    restore_value: yes
+    initial_value: ${servo_pulse_min}
+  - platform: template
+    id: servo_pulse_max
+    name: Servo Pulse At 100%
+    unit_of_measurement: us
+    min_value: 500
+    max_value: 2500
+    step: 5
+    mode: box
+    entity_category: config
+    optimistic: true
+    restore_value: yes
+    initial_value: ${servo_pulse_max}
+  # Calibration: with "Servo Calibration Mode" on, the servo follows this
+  # pulse width directly; find the slack and full-resistance ends, then save
+  # them with the "Set Servo 0%/100% Here" buttons.
+  - platform: template
+    id: servo_jog_pulse
+    name: Servo Jog Pulse
+    unit_of_measurement: us
+    min_value: 500
+    max_value: 2500
+    step: 5
+    mode: slider
+    entity_category: config
+    optimistic: true
+    restore_value: no
+    initial_value: 1500
+  # The servo itself moves 60 degrees in under 0.2 s; limit how fast the
+  # resistance changes so shifts and grade changes do not jerk the cable.
+  - platform: template
+    id: servo_speed
+    name: Servo Speed
+    unit_of_measurement: "%/s"
+    min_value: 5
+    max_value: 400
+    step: 5
+    mode: box
+    entity_category: config
+    optimistic: true
+    restore_value: yes
+    initial_value: 50
+
+button:
+  - platform: template
+    name: Set Servo 0% Here
+    entity_category: config
+    on_press:
+      - number.set: {id: servo_pulse_min, value: !lambda return id(servo_jog_pulse).state;}
+  - platform: template
+    name: Set Servo 100% Here
+    entity_category: config
+    on_press:
+      - number.set: {id: servo_pulse_max, value: !lambda return id(servo_jog_pulse).state;}
+
+switch:
+  # Calibration overrides the controller; always off after boot.
+  - platform: template
+    id: servo_calibration
+    name: Servo Calibration Mode
+    icon: mdi:tune-vertical
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  # On: the controller output drives the servo (a servo needs no homing).
+  # Off: no pulses; many digital servos then hold or relax, so check yours.
+  - platform: template
+    id: resistance_servo_enable
+    name: Resistance Servo
+    icon: mdi:axis-arrow
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    turn_on_action:
+      - lambda: id(resistance).set_homed(true);
+      - text_sensor.template.publish: {id: resistance_motor_state, state: Ready}
+    turn_off_action:
+      - lambda: id(resistance).set_homed(false);
+      - text_sensor.template.publish: {id: resistance_motor_state, state: "Off"}
+
+text_sensor:
+  - platform: template
+    id: resistance_motor_state
+    name: Resistance Servo State
+    update_interval: never
+
+sensor:
+  - platform: template
+    id: resistance_servo_pulse
+    name: Servo Pulse
+    unit_of_measurement: us
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: resistance_servo_position
+    name: Resistance Position
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: never
+
+interval:
+  - interval: 20ms
+    then:
+      - lambda: |-
+          static float position = NAN;
+          static bool publish_next = true;
+          float min_us = id(servo_pulse_min).state, max_us = id(servo_pulse_max).state;
+          float target = id(resistance).position();
+          // Calibration: follow the jog pulse, expressed as a position so the
+          // same speed limit applies (0 % = 500 us, 100 % = 2500 us here).
+          bool calibrating = id(servo_calibration).state;
+          if (calibrating) {
+            min_us = 500.0f;
+            max_us = 2500.0f;
+            target = (id(servo_jog_pulse).state - 500.0f) / 20.0f;
+          }
+          static bool was_calibrating = false;
+          static float pulse_now = NAN;
+          if (calibrating != was_calibrating) {
+            was_calibrating = calibrating;
+            publish_next = true;
+            if (std::isfinite(pulse_now)) {
+              // Keep the servo where it is: continue from the current pulse
+              // on the new scale, and start the jog slider there.
+              if (calibrating) {
+                auto call = id(servo_jog_pulse).make_call();
+                call.set_value(std::round(pulse_now / 5.0f) * 5.0f);
+                call.perform();
+                target = (id(servo_jog_pulse).state - 500.0f) / 20.0f;
+              }
+              position = std::fabs(max_us - min_us) < 1.0f ? 0.0f : (pulse_now - min_us) / (max_us - min_us) * 100.0f;
+            }
+          }
+          if (!id(resistance_servo_enable).state || !std::isfinite(target)) {
+            if (std::isfinite(position)) {
+              id(resistance_servo_pwm).set_level(0.0f);  // stop pulses
+              position = NAN;
+              pulse_now = NAN;
+              publish_next = true;
+              id(resistance_servo_position).publish_state(NAN);
+            }
+            return;
+          }
+          // Start at the target: the servo's real position is unknown until
+          // the first pulse, and it moves there at its own speed.
+          if (!std::isfinite(position)) position = target;
+          float step = id(servo_speed).state * 0.02f;
+          float previous = position;
+          position += std::clamp(target - position, -step, step);
+          float pulse_us = min_us + position / 100.0f * (max_us - min_us);
+          pulse_now = pulse_us;
+          id(resistance_servo_pwm).set_level(pulse_us / 20000.0f);  // 50 Hz frame = 20 ms
+          if (std::fabs(position - previous) > 0.001f || publish_next) {
+            publish_next = false;
+            // In calibration the position is on the 500-2500 us scale; the
+            // pulse sensor is the value to save.
+            id(resistance_servo_position).publish_state(calibrating ? NAN : position);
+            id(resistance_servo_pulse).publish_state(std::round(pulse_us));
+          }

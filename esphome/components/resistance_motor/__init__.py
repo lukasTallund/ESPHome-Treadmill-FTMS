@@ -48,6 +48,8 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.Optional("acceleration", default=4000): cv.positive_float,
     cv.Optional("quiet_acceleration", default=1500): cv.positive_float,
     cv.Optional("home_on_boot", default=False): cv.boolean,
+    # For calibration in millimetres (jog position and travel).
+    cv.Optional("steps_per_mm", default=400): cv.positive_float,
     cv.Optional("position"): sensor.sensor_schema(unit_of_measurement=UNIT_PERCENT, accuracy_decimals=0),
     cv.Optional("state"): text_sensor.text_sensor_schema(),
 }).extend(cv.COMPONENT_SCHEMA), validate)
@@ -77,6 +79,7 @@ async def to_code(config):
     if "homing_current" in config:
         cg.add(var.set_homing_current(config["homing_current"]))
     cg.add(var.set_home_on_boot(config["home_on_boot"]))
+    cg.add(var.set_steps_per_mm(config["steps_per_mm"]))
     if "position" in config:
         cg.add(var.set_position_sensor(await sensor.new_sensor(config["position"])))
     if "state" in config:

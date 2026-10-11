@@ -43,6 +43,13 @@ class ResistanceMotor : public Component {
   void set_state_sensor(text_sensor::TextSensor *sensor) { state_sensor_ = sensor; }
 
   void home();
+  // Calibration (after homing): follow a manual position instead of the
+  // controller, to find and save the full-resistance travel.
+  void set_calibration(bool calibration) { calibration_ = calibration; }
+  void jog_to_mm(float mm) { jog_steps_ = static_cast<int32_t>(std::lround(mm * steps_per_mm_)); }
+  void set_travel_mm(float mm) { homing_.set_travel(static_cast<int32_t>(std::lround(mm * steps_per_mm_))); }
+  float position_mm() const { return homing_.homed() ? stepper_->current_position / steps_per_mm_ : NAN; }
+  void set_steps_per_mm(float steps) { steps_per_mm_ = steps; }
   // Quiet: StealthChop only and reduced speed/acceleration.
   void set_quiet(bool quiet);
   bool homed() const { return homing_.homed(); }
@@ -65,7 +72,9 @@ class ResistanceMotor : public Component {
   float speed_{2000}, quiet_speed_{800}, homing_speed_{400}, acceleration_{4000}, quiet_acceleration_{1500};
   float homing_current_{-1};
   bool home_on_boot_{false}, quiet_{true}, enabled_{false}, homing_motion_{false}, homing_current_on_{false};
-  bool controller_homed_{false};
+  bool controller_homed_{false}, calibration_{false};
+  int32_t jog_steps_{0};
+  float steps_per_mm_{400};
   State published_state_{State::FAULT};
   bool state_published_{false};
   float published_position_{NAN};

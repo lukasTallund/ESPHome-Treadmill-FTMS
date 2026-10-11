@@ -87,6 +87,8 @@ void ResistanceMotor::loop() {
 #endif
   if (command.has_target) {
     stepper_->set_target(command.target);
+  } else if (homing_.homed() && calibration_) {
+    stepper_->set_target(std::clamp(jog_steps_, static_cast<int32_t>(0), homing_.max_seek()));
   } else if (homing_.homed()) {
     float percent = controller_->position();
     if (std::isfinite(percent)) stepper_->set_target(homing_.target_for(percent));

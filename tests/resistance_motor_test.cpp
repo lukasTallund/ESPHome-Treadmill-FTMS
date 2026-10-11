@@ -48,6 +48,11 @@ static void homing_tests() {
     assert(rig.homing.target_for(0) == 200 && rig.homing.target_for(100) == 4000 && rig.homing.target_for(50) == 2100);
     assert(rig.homing.target_for(150) == 4000 && rig.homing.target_for(-5) == 200);
     assert(rig.homing.percent_at(2100) == 50);
+    rig.homing.set_travel(2200);  // calibrated at runtime
+    assert(rig.homing.travel() == 2200 && rig.homing.target_for(100) == 2200 && rig.homing.target_for(50) == 1200);
+    rig.homing.set_travel(100);   // never at or below the clearance
+    assert(rig.homing.travel() == 201);
+    rig.homing.set_travel(4000);
     rig.homing.invalidate();  // e.g. driver reset
     assert(rig.homing.state() == State::UNHOMED && !rig.step().enable);
   }
