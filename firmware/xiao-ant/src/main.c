@@ -15,7 +15,7 @@
 #define SDM_TYPE 124
 
 static const nrfx_uart_t uart = NRFX_UART_INSTANCE(0);
-static uint8_t rx_byte, tx_buffer[160];
+static uint8_t rx_bytes[2], tx_buffer[160];
 static volatile bool tx_busy;
 static volatile uint16_t rx_head, rx_tail;
 static volatile bool rx_overflow;
@@ -25,6 +25,7 @@ static ant_sdm_profile_t footpod;
 static uint16_t hr_sequence, cadence_sequence, power_sequence;
 static power_state_t power_state;
 static uint32_t last_cadence_ms, broadcast_failures, frames, stale_events;
+static uint32_t last_line_ms, last_uart_reset_ms, uart_resets;
 static bool cadence_valid;
 static char pending_hr[64], pending_cadence[64], pending_power[64], pending_config[96];
 static bool hr_pending, cadence_pending, power_pending, config_pending;
@@ -55,16 +56,33 @@ static bool send_line(const char *line) {
   if (nrfx_uart_tx(&uart, tx_buffer, length) != NRFX_SUCCESS) { tx_busy = false; return false; }
   return true;
 }
+// Two one-byte buffers keep one always armed; an error drops both.
+static void uart_arm(void) {
+  nrfx_uart_rx(&uart, &rx_bytes[0], 1);
+  nrfx_uart_rx(&uart, &rx_bytes[1], 1);
+}
 static void uart_event(nrfx_uart_event_t const *event, void *context) {
   (void)context;
   if (event->type == NRFX_UART_EVT_TX_DONE) { tx_busy = false; return; }
   if (event->type == NRFX_UART_EVT_RX_DONE) {
     uint16_t next = (rx_head + 1) & 255;
     if (next == rx_tail) rx_overflow = true;
-    else { rx_ring[rx_head] = rx_byte; rx_head = next; }
+    else { rx_ring[rx_head] = *event->data.rxtx.p_data; rx_head = next; }
+    nrfx_uart_rx(&uart, event->data.rxtx.p_data, 1);
+  } else if (event->type == NRFX_UART_EVT_ERROR) {
+    uart_arm();
   }
-  if (event->type == NRFX_UART_EVT_RX_DONE || event->type == NRFX_UART_EVT_ERROR)
-    nrfx_uart_rx(&uart, &rx_byte, 1);
+}
+static void uart_start(void) {
+  nrfx_uart_config_t config = NRFX_UART_DEFAULT_CONFIG;
+  config.pseltxd = 43;  // XIAO D6, P1.11
+  config.pselrxd = 44;  // XIAO D7, P1.12
+  if (nrfx_uart_init(&uart, &config, uart_event) != NRFX_SUCCESS) return;
+  // Keep the receiver running between bytes: without this the driver stops
+  // RX after every byte, and bytes arriving while the SoftDevice blocks our
+  // interrupt were lost until reception fell out of step for good.
+  nrfx_uart_rx_enable(&uart);
+  uart_arm();
 }
 static void fault(uint32_t id, uint32_t pc, uint32_t info) {
   (void)id; (void)pc; (void)info;
@@ -169,6 +187,9 @@ static uint16_t source_id(uint8_t channel, uint16_t configured) {
 static void radio_setup(void) {
   nrf_clock_lf_cfg_t clock = { .source = NRF_CLOCK_LF_SRC_XTAL, .accuracy = NRF_CLOCK_LF_ACCURACY_20_PPM };
   check(sd_softdevice_enable(&clock, fault, ANT_LICENSE_KEY));
+  // Keep the crystal running: on the internal RC oscillator 115200 baud
+  // drifts enough to corrupt UART bytes.
+  check(sd_clock_hfclk_request());
   static uint8_t ant_memory[ANT_ENABLE_GET_REQUIRED_SPACE(BRIDGE_CHANNELS, 0, 0, 32)] __attribute__((aligned(4)));
   ANT_ENABLE config = { .ucTotalNumberOfChannels = BRIDGE_CHANNELS, .ucNumberOfEncryptedChannels = 0,
       .usNumberOfEvents = 32, .pucMemoryBlockStartLocation = ant_memory,
@@ -190,8 +211,8 @@ static void read_uart(uint32_t now) {
         line[length] = 0;
         tm_frame_t frame;
         bridge_config_t next;
-        if (bridge_tm_parse(line, &frame)) { bridge_update(&state, &frame, now); ++frames; }
-        else if (bridge_config_parse(line, &next)) apply_config(&next);
+        if (bridge_tm_parse(line, &frame)) { bridge_update(&state, &frame, now); ++frames; last_line_ms = now; }
+        else if (bridge_config_parse(line, &next)) { apply_config(&next); last_line_ms = now; }
       }
       dropping = false; length = 0;
     } else if (c != '\r') {
@@ -253,11 +274,7 @@ static void ant_events(uint32_t now) {
   }
 }
 int main(void) {
-  nrfx_uart_config_t config = NRFX_UART_DEFAULT_CONFIG;
-  config.pseltxd = 43;  // XIAO D6, P1.11
-  config.pselrxd = 44;  // XIAO D7, P1.12
-  check(nrfx_uart_init(&uart, &config, uart_event));
-  check(nrfx_uart_rx(&uart, &rx_byte, 1));
+  uart_start();
   NRF_WDT->CRV = 5 * 32768;
   NRF_WDT->RREN = 1;
   NRF_WDT->TASKS_START = 1;
@@ -272,6 +289,15 @@ int main(void) {
     NRF_WDT->RR[0] = WDT_RR_RR_Reload;
     uint32_t now = milliseconds();
     read_uart(now);
+    // ESP32 sends a valid line at least every 5 s (configuration), on the
+    // treadmill every 0.7 s: silence means reception is stuck, so restart it.
+    if (now - last_line_ms > 6000 && now - last_uart_reset_ms > 6000) {
+      last_uart_reset_ms = now;
+      ++uart_resets;
+      nrfx_uart_uninit(&uart);
+      tx_busy = false;
+      uart_start();
+    }
     if (is_open[0] && now - tick >= 20) { tick = now; update_footpod(now); }
     ant_events(now);
     if (hr_pending && send_line(pending_hr)) { hr_pending = false; ++hr_sequence; }
@@ -284,9 +310,11 @@ int main(void) {
     if (now - diagnostic >= 5000) {
       diagnostic = now;
       char line[160];
-      snprintf(line, sizeof(line), "[ANT%s frames=%lu stale_events=%lu event=%lu broadcast_failures=%lu roles=%02X]\n",
+      snprintf(line, sizeof(line),
+               "[ANT%s frames=%lu stale_events=%lu event=%lu broadcast_failures=%lu roles=%02X uart_resets=%lu]\n",
                stale ? " STALE" : "", (unsigned long)frames, (unsigned long)stale_events,
-               (unsigned long)stale_events, (unsigned long)broadcast_failures, roles_config.roles);
+               (unsigned long)stale_events, (unsigned long)broadcast_failures, roles_config.roles,
+               (unsigned long)uart_resets);
       send_line(line);
     }
   }
