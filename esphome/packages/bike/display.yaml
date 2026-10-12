@@ -1,6 +1,6 @@
-# 1.47" ST7789 (172x320) on the bike board. Pins follow Waveshare's
-# ESP32-S3-LCD-1.47, which the ordered Heemol board appears to copy; confirm
-# against the board before relying on them. The SD slot uses GPIO14-18/21.
+# 1.47" ST7789 (172x320) on the bike board, a Waveshare ESP32-S3-LCD-1.47B:
+# LCD on GPIO39-42/45, backlight on GPIO46 (GPIO48 on the original 1.47).
+# The SD slot uses GPIO14-18/21, the RGB LED GPIO38.
 psram:
   mode: octal
   speed: 80MHz
@@ -15,7 +15,9 @@ spi:
 output:
   - platform: ledc
     id: display_backlight_output
-    pin: GPIO48
+    pin:
+      number: GPIO46
+      ignore_strapping_warning: true  # a strapping pin, but the board's backlight
     channel: 0  # its own LEDC timer; see servo.yaml
 
 light:

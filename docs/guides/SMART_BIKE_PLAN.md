@@ -140,7 +140,7 @@ The ordered-item status comes from product information supplied by the user. Thi
 | Item | Quantity | Status and selection |
 | --- | --- | --- |
 | Favero MX-1 and Garmin HRM Pro Plus | Existing | Reuse; pedals and heart rate via ANT+ (BLE pedal fallback remains) |
-| ESP32-S3 with 1.47 inch display, 16 MB flash and 8 MB PSRAM | 1 | Ordered: Heemol "1.47" ESP32-S3" (ESP32-S3R8, ST7789 172×320). Appears to copy Waveshare's ESP32-S3-LCD-1.47 (LCD GPIO39–42/45/48, SD GPIO14–18/21, RGB LED GPIO38); `packages/bike/display.yaml` assumes that pinout, confirm on the board |
+| ESP32-S3 with 1.47 inch display, 16 MB flash and 8 MB PSRAM | 1 | Waveshare ESP32-S3-LCD-1.47B (ST7789 172×320): LCD on GPIO39–42/45, backlight GPIO46, SD GPIO14–18/21, RGB LED GPIO38; header pins GP0, GP2–GP11 and TX/RX (43/44). Display verified |
 | NEMA17 with integrated 300 mm T8 lead screw | 1 | Ordered: JoyNano H40-T8, 1.8°, 1.68 A/phase, 1.65 Ω, 3.2 mH, 40 Ncm holding. Lead not stated (T8 screws are usually 8 mm/rev, some 2 mm): measure |
 | TMC2209 module | 1 | Ordered: BIGTREETECH TMC2209 V1.2 (sold by KINGPRINTER), Rsense 0.11 Ω, VM 5.5–28 V, logic 3.3–5 V. UART on PDN_UART (fourth pin, left row): ESP TX through 1 kΩ, ESP RX direct; DIAG on the upward pin |
 | Adjustable 3–24 V adapter, advertised maximum 5 A | 1 | Ordered; verify polarity and capacity at the selected voltage. Prefer 24 V for the motor (more torque at speed with 3.2 mH; the motor's "12 V" is nominal under a current-controlled driver; TMC2209 max 28 V) |

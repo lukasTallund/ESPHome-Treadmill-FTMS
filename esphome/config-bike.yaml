@@ -8,7 +8,7 @@ substitutions:
   # logs its real ID; replace with that ID to ignore other nearby sensors.
   ant_hr_device_id: any
   ant_power_device_id: any
-  # Placeholders until the display board's free GPIOs are confirmed.
+  # XIAO on the header's TX/RX pins (UART0; the log uses USB instead).
   xiao_rx_pin: GPIO44
   xiao_tx_pin: GPIO43
   # Servo: signal through a 3.3 -> 5 V level converter; pulses calibrated in
@@ -16,16 +16,16 @@ substitutions:
   servo_pin: GPIO4
   servo_pulse_min: "1200"
   servo_pulse_max: "1800"
-  # Stepper placeholders: pins until the display board's GPIOs are confirmed
-  # (avoid the display GPIO39-42/45/48, SD GPIO14-18/21, RGB LED GPIO38),
-  # mechanics until cable travel and the StallGuard threshold are measured.
+  # Stepper: header pins of the Waveshare ESP32-S3-LCD-1.47B (GP0, GP2-GP11,
+  # TX/RX 43/44 are broken out; GP0 and GP3 are strapping pins). StallGuard
+  # threshold and mechanics still to be measured.
   # TMC UART: ESP TX through 1 kOhm and ESP RX directly to PDN_UART (pin 4, left row).
-  tmc_tx_pin: GPIO1
-  tmc_rx_pin: GPIO2
-  motor_step_pin: GPIO4
-  motor_dir_pin: GPIO5
-  motor_enable_pin: GPIO6
-  motor_diag_pin: GPIO7
+  tmc_tx_pin: GPIO10
+  tmc_rx_pin: GPIO11
+  motor_step_pin: GPIO5
+  motor_dir_pin: GPIO6
+  motor_enable_pin: GPIO7
+  motor_diag_pin: GPIO8
   # JoyNano NEMA17, 8 mm lead, rated 1.68 A. Measured cable force ~7 N
   # (stationary); 0.8 A RMS gives ~45-60 N. The module manages ~1.2 A RMS.
   motor_run_current: "0.8"
