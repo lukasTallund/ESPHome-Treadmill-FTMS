@@ -1,4 +1,7 @@
-# UART link to the treadmill's XIAO nRF52840 (3.3 V, 115200 8N1):
+# UART link to the treadmill's XIAO nRF52840 (3.3 V, 115200 8N1). Only the
+# XIAO's last diagnostic line is shown in Home Assistant; the parsed values
+# below stay internal (remove "internal: true" to chart one while debugging).
+#
 # GPIO14 TX -> XIAO D7, GPIO21 RX <- XIAO D6. TX carries treadmill telemetry
 # for the ANT+ footpod and the XIAO configuration; RX carries heart rate,
 # cadence and the XIAO's diagnostic lines. See docs/guides/OPTIONAL_TRANSPORTS.md.
@@ -81,6 +84,7 @@ text_sensor:
     entity_category: diagnostic
   - platform: template
     name: "ANT Channel Status"
+    internal: true  # included in "ANT Bridge Last Line"
     id: ant_channel_status
     icon: "mdi:radio-tower"
     entity_category: diagnostic
@@ -88,6 +92,7 @@ text_sensor:
 binary_sensor:
   - platform: template
     name: "ANT Bridge Stale"
+    internal: true  # included in "ANT Bridge Last Line"
     id: ant_bridge_stale
     icon: "mdi:alert-circle-outline"
     entity_category: diagnostic
@@ -95,26 +100,31 @@ binary_sensor:
 sensor:
   - platform: template
     name: "ANT Bridge Frames"
+    internal: true  # included in "ANT Bridge Last Line"
     id: ant_frames
     entity_category: diagnostic
     accuracy_decimals: 0
   - platform: template
     name: "ANT Bridge Stale Events"
+    internal: true  # included in "ANT Bridge Last Line"
     id: ant_stale_events
     entity_category: diagnostic
     accuracy_decimals: 0
   - platform: template
     name: "ANT Broadcast Failures"
+    internal: true  # included in "ANT Bridge Last Line"
     id: ant_broadcast_failures
     entity_category: diagnostic
     accuracy_decimals: 0
   - platform: template
     name: "ANT UART Resets"
+    internal: true  # included in "ANT Bridge Last Line"
     id: ant_uart_resets
     entity_category: diagnostic
     accuracy_decimals: 0
   - platform: template
     name: "XIAO Frames Sent"
+    internal: true  # included in "ANT Bridge Last Line"
     id: xiao_frames_sent
     entity_category: diagnostic
     accuracy_decimals: 0
