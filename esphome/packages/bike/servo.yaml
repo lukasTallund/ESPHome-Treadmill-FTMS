@@ -9,6 +9,10 @@ output:
     id: resistance_servo_pwm
     pin: ${servo_pin}
     frequency: 50 Hz
+    # LEDC channels share a timer in pairs (0/1, 2/3, ...): keep the servo's
+    # 50 Hz away from the display backlight on channel 0, which otherwise set
+    # the shared timer to 1 kHz and the servo ignored the signal.
+    channel: 2
 
 number:
   # Calibrate on the mechanism: lowest resistance (slack) and full resistance.
