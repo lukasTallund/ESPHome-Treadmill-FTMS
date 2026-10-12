@@ -181,7 +181,7 @@ script:
 
 xiao_ant:
   id: xiao_bridge
-  uart_id: uart_treadlink
+  uart_id: uart_xiao
   hr_device_id: ${ant_hr_device_id}
   cadence_device_id: ${ant_cadence_device_id}
   footpod_device_id: ${ant_footpod_device_id}

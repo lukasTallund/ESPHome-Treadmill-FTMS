@@ -1,5 +1,0 @@
-packages:
-  base: !include config.yaml
-  dircon: !include packages/optional/dircon.yaml
-  cadence: !include packages/optional/ble-cadence.yaml
-  hr_strap_switch: !include packages/optional/hr-strap-switch.yaml

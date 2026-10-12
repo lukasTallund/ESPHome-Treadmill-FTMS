@@ -40,7 +40,7 @@ Placeholders to replace as you go, all in `esphome/config-bike.yaml` unless note
 - [ ] `Cycling Power`/`Cycling Cadence` match the Favero app (power within a few W of the BLE value at steady effort; cadence ±2 RPM).
 - [ ] Stop pedalling: power and cadence show 0 within ~3–4 s. Let the pedal sleep: values become unknown; wake: they return.
 - [ ] Zwift (paired to `KICKR BIKE` for power and cadence): watts and RPM match; cadence does not spike at start or after a pause.
-- [ ] Compare a short ride against the BLE source (`config-dircon-bike.yaml`) for the same effort.
+- [ ] Compare a short ride against the Favero app for the same effort.
 
 ## 4. Bike ESP32-S3 display board
 
@@ -63,11 +63,11 @@ Wiring (BTT TMC2209 V1.2): STEP, DIR, EN (active low), DIAG (upward pin) to the 
 - [ ] **Quiet Motor** on: near-silent StealthChop moves at `quiet_speed`. Off: faster moves; confirm SpreadCycle above `spreadcycle_speed` is not unpleasantly loud and has no step loss.
 - [ ] Highest reliable `speed` without missed steps (ESPHome's a4988 stepping is loop-driven; verify 8000 steps/s is achievable, otherwise lower it).
 
-## 5b. Servo instead of the stepper (`config-bike-servo.yaml`)
+## 5b. Servo instead of the stepper (`packages/bike/servo.yaml`, the default actuator in `config-bike.yaml`)
 
-- [ ] Servo powered from its own 5–7.4 V supply (≥5 A) with a capacitor and a ground shared with the ESP32; signal on `servo_pin`.
-- [ ] Without the cable: "Servo Calibration Mode" on, move "Servo Jog Pulse": smooth movement, no jitter at rest; "Servo Pulse" follows.
-- [ ] With the cable: find the slack end ("Set Servo 0% Here") and full resistance short of the end stop ("Set Servo 100% Here").
+- [x] Servo on the adjustable adapter at 7 V, ESP32 through a 5 V step-down, signal on GPIO4 through a 3.3→5 V level converter, shared ground. It needed its own LEDC timer: sharing one with the display backlight gave 1 kHz pulses that the servo ignored.
+- [x] Without the cable: "Servo Calibration Mode" on, move "Servo Jog Pulse": the servo follows.
+- [x] With the cable: slack end and full resistance calibrated (mounting still provisional).
 - [ ] Calibration off: Resistance Up/Down and Zwift move between those ends at "Servo Speed"; the servo holds against pedalling without buzzing or getting hot.
 - [ ] "Resistance Servo" off: note whether this servo holds or relaxes without pulses.
 - [ ] After a reboot the servo goes to the controller's position (0 % by default, slack) without pulling.

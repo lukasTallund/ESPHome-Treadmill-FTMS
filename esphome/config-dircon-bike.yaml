@@ -1,7 +1,0 @@
-substitutions:
-  favero_ble_mac: "E8:2B:70:65:53:88"
-
-packages:
-  treadmill: !include config-dircon.yaml
-  cycling: !include packages/optional/ble-cycling.yaml
-  dircon_bike: !include packages/optional/dircon-bike.yaml

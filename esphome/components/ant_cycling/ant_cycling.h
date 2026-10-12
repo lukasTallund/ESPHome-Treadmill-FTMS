@@ -8,7 +8,7 @@ namespace esphome::ant_cycling {
 using cycling_data::Bytes;
 
 // Cycling source fed with instantaneous ANT+ power and cadence. Exposes the
-// same measurement accessors as ble_cycling so either can back a DirCon bike.
+// measurement accessors a DirCon bike reads.
 class AntCycling : public Component {
  public:
   void loop() override;

@@ -14,12 +14,10 @@ XIAO firmware includes ANT heart-rate and ANT+ Bicycle Power reception, neither 
 
 | Entry point | Board | Contents | Status |
 | --- | --- | --- | --- |
-| `config.yaml` and the treadmill overlays | Treadmill | Unchanged treadmill builds | Verified as before |
-| `config-dircon-bike.yaml` | Treadmill | Treadmill + `KICKR BIKE` from Favero over BLE, no motor | Verified in Zwift |
-| `config-dircon-bike-xiao-ant.example.yaml` | Treadmill | As above with HR and pedals over ANT+ via the treadmill XIAO | Compiles; untested |
-| `config-bike.yaml` | Bike | HR and pedals over ANT+ via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control, resistance controller and TMC2209 stepper with StallGuard homing; no BLE server | Compiles; untested; pins and mechanics are placeholders |
+| `config-treadmill.yaml` | Treadmill | Treadmill with DirCon and its XIAO (ANT+ heart rate, footpod) | In use |
+| `config-bike.yaml` | Bike | ANT+ heart rate and pedals via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control, resistance controller with the servo (stepper as a one-line alternative); no BLE server | Servo, calibration and manual resistance verified on the bench; XIAO and Zwift control untested |
 
-| `config-bike-servo.yaml` | Bike | As `config-bike.yaml`, with a hobby servo (e.g. DS3245SG, 270°) on the cable instead of the stepper, to test the whole system before the stepper is fitted | Compiles; untested |
+The combined treadmill + bike builds were removed once the bike got its own board.
 
 Hardware tests for each part are listed in [the bike hardware test checklist](BIKE_HARDWARE_TESTS.md).
 
@@ -131,7 +129,7 @@ Confirm the display board's exact model, schematic and GPIO assignments before w
 
 Keep the bike controller in this repository during development, with the standalone entry point `esphome/config-bike.yaml`. Do not include the full treadmill configuration and its Nextion, treadmill motor, distance sensor or running intervals.
 
-DirCon's cycling profile runs without the BLE server, and the cycling measurement logic is shared (`cycling_data`) by the BLE (`ble_cycling`) and ANT (`ant_cycling`) sources. Add separate components for BC2, motor control and regulation. Keep the display package replaceable without changing the regulator. The bike configuration disables the footpod and uses a standalone UART package (`packages/bike/xiao.yaml`) while preserving the treadmill variant.
+DirCon's cycling profile runs without the BLE server; the ANT+ source (`ant_cycling`) builds standard cycling measurements with the shared `cycling_data` logic. Add separate components for BC2, motor control and regulation. Keep the display package replaceable without changing the regulator. The bike configuration disables the footpod and uses a standalone UART package (`packages/bike/xiao.yaml`) while preserving the treadmill variant.
 
 Enable new features through optional packages: telemetry, buttons, motor, then automatic control. Organize commits along those boundaries. Keep documentation and new or modified code comments in English. Modify existing comments only where functionality changes. Reconsider a separate repository if the bike project becomes an independent product.
 

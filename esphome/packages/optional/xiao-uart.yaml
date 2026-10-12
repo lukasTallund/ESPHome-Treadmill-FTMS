@@ -1,0 +1,120 @@
+# UART link to the treadmill's XIAO nRF52840 (3.3 V, 115200 8N1):
+# GPIO14 TX -> XIAO D7, GPIO21 RX <- XIAO D6. TX carries treadmill telemetry
+# for the ANT+ footpod and the XIAO configuration; RX carries heart rate,
+# cadence and the XIAO's diagnostic lines. See docs/guides/OPTIONAL_TRANSPORTS.md.
+uart:
+  - id: uart_xiao
+    tx_pin: GPIO14
+    rx_pin: GPIO21
+    baud_rate: 115200
+
+# [TM:<speed 0.01 km/h, 5 digits>:<incline 0.1, signed 4 chars>:<distance m, 5 digits>:<flags hex>]
+# The same values send_treadmill_data reports to Zwift. Example: 00850 = 8.50 km/h.
+interval:
+  - interval: 700ms
+    then:
+      - lambda: |-
+          float speed_kph = id(treadmill_speed_goal_sensor).state;
+          float incline = id(treadmill_incline_goal_sensor).state;
+          float distance_km = id(treadmill_distance_km).state;
+          if (isnan(speed_kph)) speed_kph = 0.0f;
+          if (isnan(incline)) incline = 0.0f;
+          if (isnan(distance_km)) distance_km = 0.0f;
+          int speed = std::clamp((int) lroundf(speed_kph * 100.0f), 0, 99999);
+          int incline_level = std::clamp((int) lroundf(incline * 10.0f), -999, 9999);
+          int distance_m = std::clamp((int) lroundf(distance_km * 1000.0f), 0, 99999);
+          char frame[38];
+          snprintf(frame, sizeof(frame), "[TM:%05d:%04d:%05d:%02X]", speed, incline_level, distance_m, 0x03);
+          id(uart_xiao).write_str(frame);
+          id(uart_xiao).write_byte('\n');
+          static uint32_t frames_sent = 0;
+          id(xiao_frames_sent).publish_state(++frames_sent);
+
+  # Lines from the XIAO go to the xiao_ant component; its "[ANT ...]"
+  # diagnostic lines also feed the sensors below.
+  - interval: 100ms
+    then:
+      - lambda: |-
+          static std::string line;
+          uint8_t c;
+          while (id(uart_xiao).available() && id(uart_xiao).read_byte(&c)) {
+            if (c != '\n') {
+              if (c >= 32 && c <= 126) line.push_back((char) c);
+              if (line.size() > 200) line.clear();
+              continue;
+            }
+            if (line.size() >= 2 && line.front() == '[' && line.back() == ']') {
+              id(xiao_bridge).accept_line(line);
+              std::string content = line.substr(1, line.size() - 2);
+              if (content.rfind("ANT", 0) == 0) {
+                id(ant_last_line).publish_state(content);
+                bool boot = content.rfind("ANT BOOT", 0) == 0;
+                bool config = content.rfind("ANT CFG", 0) == 0;
+                if (!boot && !config) id(ant_bridge_stale).publish_state(content.rfind("ANT STALE", 0) == 0);
+                auto value = [&](const char *key) -> std::string {
+                  std::string k = std::string(" ") + key + "=";
+                  auto pos = content.find(k);
+                  if (pos == std::string::npos) return "";
+                  auto start = pos + k.size();
+                  return content.substr(start, content.find(' ', start) - start);
+                };
+                auto number = [&](sensor::Sensor *s, const char *key) {
+                  std::string v = value(key);
+                  if (!v.empty()) s->publish_state(atof(v.c_str()));
+                };
+                number(id(ant_frames), "frames");
+                number(id(ant_stale_events), "stale_events");
+                number(id(ant_broadcast_failures), "broadcast_failures");
+                number(id(ant_uart_resets), "uart_resets");
+                std::string status = value("ch_status");
+                if (!status.empty()) id(ant_channel_status).publish_state(status);
+              }
+            }
+            line.clear();
+          }
+
+text_sensor:
+  - platform: template
+    name: "ANT Bridge Last Line"
+    id: ant_last_line
+    icon: "mdi:radio-tower"
+    entity_category: diagnostic
+  - platform: template
+    name: "ANT Channel Status"
+    id: ant_channel_status
+    icon: "mdi:radio-tower"
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: template
+    name: "ANT Bridge Stale"
+    id: ant_bridge_stale
+    icon: "mdi:alert-circle-outline"
+    entity_category: diagnostic
+
+sensor:
+  - platform: template
+    name: "ANT Bridge Frames"
+    id: ant_frames
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  - platform: template
+    name: "ANT Bridge Stale Events"
+    id: ant_stale_events
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  - platform: template
+    name: "ANT Broadcast Failures"
+    id: ant_broadcast_failures
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  - platform: template
+    name: "ANT UART Resets"
+    id: ant_uart_resets
+    entity_category: diagnostic
+    accuracy_decimals: 0
+  - platform: template
+    name: "XIAO Frames Sent"
+    id: xiao_frames_sent
+    entity_category: diagnostic
+    accuracy_decimals: 0

@@ -7,7 +7,6 @@ for test_source in "$repo_dir"/tests/*_test.cpp; do
   test_name=$(basename -- "$test_source" .cpp)
   sources=("$test_source")
   case "$test_name" in
-    ble_cadence_test) sources+=("$repo_dir/esphome/components/ble_cadence/ble_cadence.cpp") ;;
     ant_cycling_test) sources+=("$repo_dir/esphome/components/ant_cycling/ant_cycling.cpp") ;;
     xiao_ant_test) sources+=("$repo_dir/esphome/components/xiao_ant/xiao_ant.cpp") ;;
   esac

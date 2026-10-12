@@ -82,5 +82,5 @@ static void cycling_tests() {
 
 int main() {
   cycling_tests();
-  std::cout << "ble_cycling_test passed\n";
+  std::cout << "cycling_data_test passed\n";
 }

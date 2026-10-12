@@ -1,9 +1,0 @@
-# Treadmill plus bike on one board, with heart rate, running cadence and
-# bicycle power all received over ANT+ by the treadmill's XIAO.
-substitutions:
-  ant_power_device_id: any
-
-packages:
-  treadmill: !include config-dircon-xiao-ant.example.yaml
-  cycling: !include packages/optional/ant-cycling.yaml
-  dircon_bike: !include packages/optional/dircon-bike.yaml

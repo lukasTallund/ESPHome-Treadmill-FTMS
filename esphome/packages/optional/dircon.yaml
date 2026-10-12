@@ -46,10 +46,6 @@ dircon:
             float cadence_spm = esphome::xiao_ant::cadence_spm;
             cadence = std::isfinite(cadence_spm) && cadence_spm >= 0 ? std::min(255.0f, roundf(cadence_spm)) : 0;
             #endif
-            #ifdef USE_BLE_CADENCE
-            float ble_cadence_spm = esphome::ble_cadence::cadence_spm;
-            cadence = std::isfinite(ble_cadence_spm) && ble_cadence_spm >= 0 ? std::min(255.0f, roundf(ble_cadence_spm)) : 0;
-            #endif
             id(rsc_measurement_char).set_value({
                 0x02, uint8_t(speed_raw), uint8_t(speed_raw >> 8), cadence,
                 uint8_t(distance_raw), uint8_t(distance_raw >> 8),

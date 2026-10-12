@@ -1,6 +1,5 @@
 # Resistance controller: one owner for the target actuator position, fed by
-# local buttons and Zwift. motor.yaml moves the actuator; without it,
-# bench-test.yaml lets the target be published for testing.
+# local buttons and Zwift. servo.yaml or motor.yaml moves the actuator.
 external_components:
   - source:
       type: local
