@@ -1,0 +1,54 @@
+# Standby like a smart trainer: always powered, asleep when unused. After
+# "Standby After" minutes without pedalling (ANT+ power or cadence), a Zwift
+# connection, resistance changes or calibration, the display backlight goes
+# off and the servo gets no pulses. The first pedal stroke wakes it: the
+# pedals start broadcasting and the XIAO hears them within a second.
+number:
+  - platform: template
+    id: standby_after
+    name: Standby After
+    unit_of_measurement: min
+    min_value: 1
+    max_value: 120
+    step: 1
+    mode: box
+    entity_category: config
+    optimistic: true
+    restore_value: yes
+    initial_value: 10
+
+button:
+  - platform: template
+    name: Wake Bike
+    icon: mdi:power
+    on_press:
+      - lambda: id(bike_activity_ms) = millis();
+
+text_sensor:
+  - platform: template
+    id: bike_state
+    name: Bike State
+    icon: mdi:sleep
+    update_interval: never
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          uint32_t now = millis();
+          float power = id(cycling_power).state, cadence = id(cycling_cadence).state;
+          bool pedalling = (std::isfinite(power) && power > 0) || (std::isfinite(cadence) && cadence > 0);
+          static float last_position = NAN;
+          float position = id(resistance).position();
+          bool moved = std::isfinite(position) && (!std::isfinite(last_position) || std::fabs(position - last_position) > 0.01f);
+          last_position = position;
+          if (pedalling || moved || id(dircon_bike).has_clients()) id(bike_activity_ms) = now;
+          bool standby = now - id(bike_activity_ms) > id(standby_after).state * 60000.0f;
+          static bool first = true;
+          if (standby == id(bike_standby) && !first) return;
+          first = false;
+          id(bike_standby) = standby;
+          id(bike_state).publish_state(standby ? "Standby" : "Active");
+          ESP_LOGI("standby", "%s", standby ? "Standby: display off, servo idle" : "Active");
+          auto call = standby ? id(display_backlight).turn_off() : id(display_backlight).turn_on();
+          call.perform();

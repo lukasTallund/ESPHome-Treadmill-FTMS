@@ -106,6 +106,12 @@ Wiring (BTT TMC2209 V1.2): STEP, DIR, EN (active low), DIAG (upward pin) to the 
 - [ ] Capture raw notifications from each unit (`6e400003-…`) for every button press/release; confirm the byte layout before writing the decoder.
 - [ ] Two units connected at once, identified by address; sleep/wake and reconnection.
 
+## 9b. Standby
+
+- [ ] Set "Standby After" to 1 min: the display goes dark and "Bike State" shows Standby; Resistance Up or "Wake Bike" wakes it.
+- [ ] With the bike XIAO connected: turning the cranks wakes the bike within a few seconds.
+- [ ] A Zwift session never drops into standby while connected.
+
 ## 10. Full ride
 
 - [ ] 60+ minutes: Wi-Fi/DirCon, XIAO ANT (HR + power), BC2s, display and motor together; driver temperature; no resets (check uptime) and no lost position.

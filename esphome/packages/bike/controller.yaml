@@ -20,12 +20,26 @@ bike_controller:
     id: resistance_mode
     name: Resistance Mode
 
+# Shared with standby.yaml and the actuator packages: the last local
+# activity (button, calibration) and whether the bike is in standby.
+globals:
+  - id: bike_activity_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: bike_standby
+    type: bool
+    initial_value: 'false'
+
 button:
   - platform: template
     name: Resistance Up
     on_press:
-      - lambda: id(resistance).shift(+1);
+      - lambda: |-
+          id(resistance).shift(+1);
+          id(bike_activity_ms) = millis();
   - platform: template
     name: Resistance Down
     on_press:
-      - lambda: id(resistance).shift(-1);
+      - lambda: |-
+          id(resistance).shift(-1);
+          id(bike_activity_ms) = millis();

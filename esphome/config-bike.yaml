@@ -51,3 +51,4 @@ packages:
   # actuator: !include packages/bike/motor.yaml
   display: !include packages/bike/display.yaml
   zwift_control: !include packages/bike/zwift-control.yaml
+  standby: !include packages/bike/standby.yaml

@@ -161,7 +161,11 @@ interval:
               position = std::fabs(max_us - min_us) < 1.0f ? 0.0f : (pulse_now - min_us) / (max_us - min_us) * 100.0f;
             }
           }
-          if (!id(resistance_servo_enable).state || !std::isfinite(target)) {
+          // In standby (packages/bike/standby.yaml) the servo gets no pulses;
+          // calibration still works. The controller keeps its position.
+          bool asleep = id(bike_standby) && !calibrating;
+          if (calibrating) id(bike_activity_ms) = millis();
+          if (!id(resistance_servo_enable).state || asleep || !std::isfinite(target)) {
             if (std::isfinite(position)) {
               id(resistance_servo_pwm).set_level(0.0f);  // stop pulses
               position = NAN;
