@@ -15,6 +15,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Speed Up Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 0
     col: 0
     on_press:
@@ -24,8 +25,9 @@ binary_sensor:
       - script.stop: keypad_speed_up_repeat
 
   - platform: matrix_keypad
-    name: "Start/Stop Button"
+    name: "Start Stop Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 0
     col: 1
     # Long-press fires keypad_start_stop_long_press 600ms into the hold,
@@ -57,6 +59,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Settings Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 0
     col: 2
     on_press:
@@ -76,6 +79,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Speed Down Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 0
     col: 3
     on_press:
@@ -87,6 +91,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Incline Preset 3 Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 1
     col: 0
     on_press:
@@ -98,6 +103,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Incline Preset 9 Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 1
     col: 1
     on_press:
@@ -109,6 +115,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Incline Preset 6 Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 1
     col: 2
     on_press:
@@ -118,8 +125,9 @@ binary_sensor:
           id(target_incline) = id(target_incline_goal);
 
   - platform: matrix_keypad
-    name: "Clear/Reset Button"
+    name: "Clear Reset Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 1
     col: 3
     on_press:
@@ -130,6 +138,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Speed Preset 3 Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 2
     col: 1
     on_press:
@@ -139,6 +148,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Speed Preset 9 Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 2
     col: 2
     on_press:
@@ -148,6 +158,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Incline Up Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 2
     col: 3
     on_press:
@@ -159,6 +170,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Speed Preset 6 Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 3
     col: 2
     on_press:
@@ -168,6 +180,7 @@ binary_sensor:
   - platform: matrix_keypad
     name: "Incline Down Button"
     entity_category: diagnostic
+    internal: true  # keypad input only; not useful in Home Assistant
     row: 3
     col: 3
     on_press:
