@@ -1,0 +1,90 @@
+# A BLE heart-rate strap (e.g. a partner's Polar H10, which has no ANT+)
+# alongside the XIAO's ANT+ heart rate. Include after xiao-ant.yaml.
+#
+# With ble_hr_mac "00:00:00:00:00:00" it connects to the first strap that
+# advertises the heart-rate service (0x180D) nearby (RSSI above -75 dBm),
+# but only while no ANT+ heart rate is available (or in "BLE only" mode).
+# Straps whose BLE name contains a ble_hr_blacklist entry (comma separated,
+# default "HRM-Pro") are never used over BLE. Set ble_hr_mac to fix one strap.
+esp32_ble_tracker:
+  scan_parameters:
+    continuous: true  # needed to find and reconnect the strap
+  on_ble_advertise:
+    - then:
+        - lambda: |-
+            static const bool wildcard = std::string("${ble_hr_mac}") == "00:00:00:00:00:00";
+            static uint32_t picked_ms = 0;
+            if (!wildcard) return;
+            auto *client = id(ble_hr_strap);
+            if (client->connected()) return;
+            // A picked strap that never connected (gone again): pick anew.
+            if (client->get_address() != 0) {
+              if (millis() - picked_ms < 15000) return;
+              client->set_address(0);
+            }
+            std::string mode = id(heart_rate_source).current_option();
+            if (mode == "ANT+ only") return;
+            if (mode == "Auto" && std::isfinite(id(ant_heart_rate))) return;
+            bool heart_rate = false;
+            for (auto &uuid : x.get_service_uuids())
+              if (uuid == esphome::ble_device_base::ESPBTUUID::from_uint16(0x180D)) heart_rate = true;
+            if (!heart_rate || x.get_rssi() < -75) return;
+            std::string name = x.get_name().str();
+            std::string blacklist = "${ble_hr_blacklist}";
+            size_t start = 0;
+            while (start <= blacklist.size()) {
+              size_t end = blacklist.find(',', start);
+              std::string entry = blacklist.substr(start, end == std::string::npos ? std::string::npos : end - start);
+              if (!entry.empty() && name.find(entry) != std::string::npos) return;
+              if (end == std::string::npos) break;
+              start = end + 1;
+            }
+            ESP_LOGI("ble_hr_strap", "Using BLE heart-rate strap '%s' (%s, %d dBm)", name.c_str(),
+                     x.address_str().c_str(), x.get_rssi());
+            client->set_address(x.address_uint64());
+            picked_ms = millis();
+
+ble_client:
+  - id: ble_hr_strap
+    mac_address: ${ble_hr_mac}
+    auto_connect: true
+    on_disconnect:
+      - lambda: |-
+          id(ble_heart_rate) = NAN;
+          id(merge_heart_rate).execute();
+          // In wildcard mode, look for any allowed strap again.
+          if (std::string("${ble_hr_mac}") == "00:00:00:00:00:00") id(ble_hr_strap).set_address(0);
+
+sensor:
+  - platform: ble_client
+    type: characteristic
+    id: ble_hr_strap_rate
+    ble_client_id: ble_hr_strap
+    internal: true
+    service_uuid: "180D"
+    characteristic_uuid: "2A37"
+    notify: true
+    update_interval: never
+    lambda: |-
+      if (x.size() < 2) return NAN;
+      uint16_t bpm = (x[0] & 0x01) && x.size() >= 3 ? (x[1] | (x[2] << 8)) : x[1];
+      return bpm > 0 ? (float)bpm : NAN;
+    on_value:
+      - lambda: |-
+          id(ble_heart_rate) = x;
+          id(merge_heart_rate).execute();
+  - platform: ble_client
+    type: characteristic
+    id: ble_hr_strap_battery
+    ble_client_id: ble_hr_strap
+    internal: true
+    service_uuid: "180F"
+    characteristic_uuid: "2A19"
+    update_interval: 300s
+    lambda: |-
+      return x.empty() ? NAN : (float)x[0];
+    on_value:
+      # Show it as the strap battery while the BLE strap is the active source.
+      - lambda: |-
+          if (std::string(esphome::xiao_ant::heart_rate_source) == "BLE HRM")
+            id(battery_level_sensor).publish_state(x);

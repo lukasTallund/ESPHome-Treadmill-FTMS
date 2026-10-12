@@ -20,6 +20,30 @@ esphome:
             id(fit_smart).set_enabled(false);
             id(heart_rate_sensor).publish_state(NAN);
 
+# Heart rate sources: ANT+ via the XIAO, and optionally a BLE strap (e.g. a
+# Polar H10 without ANT+, packages/optional/ble-hr-strap.yaml). "Auto" prefers
+# ANT+ when both are valid.
+globals:
+  - id: ant_heart_rate
+    type: float
+    initial_value: NAN
+  - id: ble_heart_rate
+    type: float
+    initial_value: NAN
+
+select:
+  - platform: template
+    id: heart_rate_source
+    name: Heart Rate Source
+    icon: mdi:heart-cog
+    entity_category: config
+    options: [Auto, ANT+ only, BLE only]
+    initial_option: Auto
+    optimistic: true
+    restore_value: yes
+    on_value:
+      - script.execute: merge_heart_rate
+
 sensor:
   - id: !remove heart_rate_sensor
   # The BLE battery characteristic is replaced by the ANT+ strap's battery page.
@@ -91,6 +115,26 @@ text_sensor:
     update_interval: never
 
 script:
+  # Publishes the chosen source and runs the display's connect/disconnect
+  # handling once per change of "any heart rate available".
+  - id: merge_heart_rate
+    then:
+      - lambda: |-
+          std::string mode = id(heart_rate_source).current_option();
+          float ant = id(ant_heart_rate), ble = id(ble_heart_rate), hr = NAN;
+          if (mode != "BLE only" && std::isfinite(ant)) {
+            hr = ant;
+            esphome::xiao_ant::heart_rate_source = "ANT+ HRM";
+          } else if (mode != "ANT+ only" && std::isfinite(ble)) {
+            hr = ble;
+            esphome::xiao_ant::heart_rate_source = "BLE HRM";
+          }
+          id(heart_rate_sensor).publish_state(hr);
+          static bool connected = false;
+          if (std::isfinite(hr) == connected) return;
+          connected = std::isfinite(hr);
+          if (connected) id(ant_hr_connected).execute();
+          else id(ant_hr_disconnected).execute();
   - id: ant_hr_connected
     mode: restart
     then:
@@ -144,14 +188,8 @@ xiao_ant:
   on_heart_rate:
     then:
       - lambda: |-
-          id(heart_rate_sensor).publish_state(x);
-          // Treat the ANT stream becoming valid/invalid like the BLE strap's
-          // connect/disconnect, so the display reacts once per change.
-          static bool connected = false;
-          if (std::isfinite(x) == connected) return;
-          connected = std::isfinite(x);
-          if (connected) id(ant_hr_connected).execute();
-          else id(ant_hr_disconnected).execute();
+          id(ant_heart_rate) = x;
+          id(merge_heart_rate).execute();
   on_cadence:
     then:
       - sensor.template.publish:

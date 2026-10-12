@@ -6,6 +6,7 @@ namespace esphome::xiao_ant {
 static const char *const TAG = "xiao_ant";
 XiaoAnt *global_bridge = nullptr;
 float cadence_spm = NAN;
+const char *heart_rate_source = "ANT+ HRM";
 void XiaoAnt::enable_(Stream &stream, uint8_t role, uint16_t device) {
   stream.enabled = true;
   stream.device = device;

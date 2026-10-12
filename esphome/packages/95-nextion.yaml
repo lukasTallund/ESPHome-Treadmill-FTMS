@@ -203,7 +203,7 @@ display:
                 char hr_str[10];
                 sprintf(hr_str, "%.0f", id(heart_rate_sensor).state);
                 id(display_nextion).set_component_text("bluetooth.bpm", hr_str);
-                id(display_nextion).set_component_text("bluetooth.name_bt", "ANT+ HRM");
+                id(display_nextion).set_component_text("bluetooth.name_bt", esphome::xiao_ant::heart_rate_source);
                 char battery[12] = "-";
                 if (std::isfinite(id(battery_level_sensor).state))
                   sprintf(battery, "%.0f%%", id(battery_level_sensor).state);

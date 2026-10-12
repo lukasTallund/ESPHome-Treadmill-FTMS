@@ -48,4 +48,6 @@ class XiaoAnt : public Component {
 };
 extern XiaoAnt *global_bridge;
 extern float cadence_spm;
+// Name of the heart-rate source currently shown (set by the YAML merge).
+extern const char *heart_rate_source;
 }  // namespace esphome::xiao_ant
