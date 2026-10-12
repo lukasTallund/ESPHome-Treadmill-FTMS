@@ -24,6 +24,11 @@ class XiaoAnt : public Component {
   // The XIAO keeps no configuration of its own: this line is sent at setup,
   // after every XIAO boot and periodically in case a line was lost.
   std::string config_line() const;
+  // ANT device number of the latest source (0 = none yet); shows the real ID
+  // behind a wildcard configuration.
+  uint16_t heart_rate_device() const { return hr_.source; }
+  uint16_t cadence_device() const { return cadence_.source; }
+  uint16_t power_device() const { return power_.source; }
   Trigger<float> *get_heart_rate_trigger() { return &heart_rate_trigger_; }
   Trigger<float> *get_cadence_trigger() { return &cadence_trigger_; }
   // Watts and crank RPM; both NaN when the power source expires.

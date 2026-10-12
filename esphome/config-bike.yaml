@@ -7,7 +7,7 @@ substitutions:
   # Sent to the XIAO at runtime. "any" pairs with the first device found and
   # logs its real ID; replace with that ID to ignore other nearby sensors.
   ant_hr_device_id: any
-  ant_power_device_id: any
+  ant_power_device_id: "22176"  # the pedals
   # XIAO on the header's TX/RX pins (UART0; the log uses USB instead).
   xiao_rx_pin: GPIO44
   xiao_tx_pin: GPIO43

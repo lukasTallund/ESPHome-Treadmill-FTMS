@@ -92,6 +92,11 @@ class Controller {
   float position() const { return homed_ ? position_ : NAN; }
   Mode mode() const { return mode_; }
   int gear() const { return gear_; }
+  float grade() const { return grade_; }
+  // Manual position in button presses from the minimum, and the press count
+  // of the full range.
+  int manual_level() const { return std::lround((manual_ - s_.min_position) / s_.manual_step); }
+  int manual_levels() const { return std::lround(span_() / s_.manual_step); }
   float target_power() const { return mode_ == Mode::ERG ? target_power_ : NAN; }
   float filtered_power(uint32_t now) const { return fresh_(now) ? power_ : NAN; }
   // True while ERG holds position because feedback is missing or too slow.

@@ -28,6 +28,8 @@ class BikeController : public PollingComponent {
   void simulation(float grade) { controller_.simulation(grade); update(); }
   void control_stop() { controller_.control_stop(); update(); }
   float position() const { return controller_.position(); }
+  // Read-only state for displays.
+  const Controller &controller() const { return controller_; }
 
  private:
   Controller controller_;
