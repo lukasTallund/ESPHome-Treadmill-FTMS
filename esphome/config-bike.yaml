@@ -14,6 +14,9 @@ substitutions:
   # Servo: signal through a 3.3 -> 5 V level converter; pulses calibrated in
   # Home Assistant ("Servo Pulse At 0%/100%", restored after boot).
   servo_pin: GPIO4
+  # CYCPLUS BC2 shifters (packages/bike/bc2.yaml): left resistance, right turns.
+  bc2_left_mac: "E5:D0:81:4A:55:C0"
+  bc2_right_mac: "CB:65:F8:A3:4C:07"
   servo_pulse_min: "1200"
   servo_pulse_max: "1800"
   # Stepper: header pins of the Waveshare ESP32-S3-LCD-1.47B (GP0, GP2-GP11,
@@ -52,3 +55,5 @@ packages:
   display: !include packages/bike/display.yaml
   zwift_control: !include packages/bike/zwift-control.yaml
   standby: !include packages/bike/standby.yaml
+  shifters: !include packages/bike/bc2.yaml
+

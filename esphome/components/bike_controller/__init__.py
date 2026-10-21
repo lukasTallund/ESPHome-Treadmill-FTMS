@@ -10,8 +10,8 @@ Settings = ns.struct("Settings")
 
 # Commissioning defaults; see controller.h. Positions are % of calibrated travel.
 FLOAT_SETTINGS = {
-    "min_position": 0.0, "max_position": 100.0, "manual_step": 5.0, "sim_flat": 30.0, "sim_gain": 4.0,
-    "gear_step": 4.0, "erg_kp": 0.1, "erg_ki": 0.1, "erg_rate": 10.0, "erg_min_cadence": 30.0,
+    "min_position": 0.0, "max_position": 100.0, "gear_low": 0.0, "gear_high": 75.0, "sim_gain": 4.0,
+    "erg_kp": 0.1, "erg_ki": 0.1, "erg_rate": 10.0, "erg_min_cadence": 30.0,
 }
 
 
@@ -30,7 +30,7 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.Optional("gear"): sensor.sensor_schema(accuracy_decimals=0),
     cv.Optional("mode"): text_sensor.text_sensor_schema(),
     **{cv.Optional(key, default=value): cv.float_ for key, value in FLOAT_SETTINGS.items()},
-    cv.Optional("gears", default=10): cv.int_range(min=0, max=30),
+    cv.Optional("start_gear", default=8): cv.int_range(min=1, max=24),
     cv.Optional("power_filter", default="1s"): cv.positive_time_period_milliseconds,
     cv.Optional("stale_timeout", default="3s"): cv.positive_time_period_milliseconds,
 }).extend(cv.polling_component_schema("250ms")), validate_range)
@@ -39,10 +39,10 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
 async def to_code(config):
     # Designated initializers must follow the declaration order in Settings.
     values = {key: config[key] for key in FLOAT_SETTINGS}
-    values["gears"] = config["gears"]
+    values["start_gear"] = config["start_gear"]
     values["power_filter_s"] = config["power_filter"].total_milliseconds / 1000.0
     values["stale_ms"] = config["stale_timeout"].total_milliseconds
-    order = ("min_position", "max_position", "manual_step", "sim_flat", "sim_gain", "gear_step", "gears",
+    order = ("min_position", "max_position", "gear_low", "gear_high", "sim_gain", "start_gear",
              "erg_kp", "erg_ki", "erg_rate", "erg_min_cadence", "power_filter_s", "stale_ms")
     settings = cg.StructInitializer(Settings, *[(key, values[key]) for key in order])
     var = cg.new_Pvariable(config[CONF_ID], settings)

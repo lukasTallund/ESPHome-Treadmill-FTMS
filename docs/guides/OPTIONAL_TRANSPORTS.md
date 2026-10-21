@@ -5,7 +5,7 @@ This fork adds two separately flashed devices on top of the original treadmill p
 | Build | Board | What it adds |
 | --- | --- | --- |
 | `config-treadmill.yaml` | Treadmill ESP32-S3 + XIAO nRF52840 | DirCon `KICKR RUN` (Zwift over Wi-Fi), heart rate and SDM cadence over ANT+, ANT+ footpod to the watch, BLE strap fallback |
-| `config-bike.yaml` | Bike ESP32-S3 (1.47" display) + XIAO nRF52840 | DirCon `KICKR BIKE` controllable by Zwift, ANT+ heart rate and bicycle power, resistance controller with a servo or stepper |
+| `config-bike.yaml` | Bike ESP32-S3 (1.47" display) + XIAO nRF52840 | DirCon `KICKR BIKE` controllable by Zwift and a Zwift Ride controller for turns and virtual shifting, ANT+ heart rate and bicycle power, two CYCPLUS BC2 shifters, resistance controller with a servo or stepper |
 
 ```sh
 esphome run esphome/config-treadmill.yaml --device 192.168.10.82
@@ -31,9 +31,15 @@ BLE server clients have priority: network control writes are rejected while a BL
 
 The cycling profile (`cycling_profile.h`) runs without a BLE server: FTMS Indoor Bike Data, Cycling Power (crank data), Cycling Speed and Cadence and Heart Rate. A supplementary mDNS announcement (`mdns_announcement.h`) makes the instance visible to Android Zwift, which ignored the native responder's packets for it.
 
-With `controllable: true` (`packages/bike/zwift-control.yaml`) it adds the FTMS Control Point, Machine Status and supported resistance/power ranges for Zwift's Controllable slot: Request Control, Reset, Start/Stop, target resistance, target power (ERG) and simulation parameters. The component validates and forwards targets to the resistance controller (`bike_controller`); the first client to request control owns it until it disconnects, which releases control. Not yet tested with Zwift.
+With `controllable: true` (`packages/bike/zwift-control.yaml`) it adds the FTMS Control Point, Machine Status and supported resistance/power ranges for Zwift's Controllable slot: Request Control, Reset, Start/Stop, target resistance, target power (ERG) and simulation parameters. The component validates and forwards targets to the resistance controller (`bike_controller`); the first client to request control owns it until it disconnects, which releases control. Zwift pairs it as Power and Controllable.
 
 Power comes from the pedals over ANT+ (`ant_cycling`): instantaneous power and cadence from the XIAO become standard Cycling Power Measurements by integrating crank revolutions from cadence (`cycling_data/crank.h`). Counter resets cannot move output counters backwards, and stopped pedalling freezes them so Zwift shows zero cadence.
+
+### Bike: Zwift Ride controller (TCP 36868)
+
+The `zwift_ride` profile (`zwift_ride.h`) is a second network device, `KICKR BIKE PRO`, carrying only Device Information and the Zwift Ride service (FC82), so the BC2 buttons can take turns and shift Zwift's virtual gears. Pair it under Controls. Its unencrypted mode follows [BikeControl](https://github.com/jonasbark/swiftcontrol): Zwift writes `RideOn` to `00000003-19ca-…`, the device answers a bare `RideOn` on `00000004-…` and button states go out on `00000002-…` as controller notifications (opcode `0x23`, an active-low button map). Requests for device information (answered as a Zwift Click, a controller without trainer functions), input configuration, battery and settings are answered; trainer settings are acknowledged, and their virtual gear ratio (field 7 of the simulation parameters, ×10000) is Zwift's current gear (`on_ride_gear`).
+
+The controller must not share the trainer's device. With FC82 added to `KICKR BIKE`, Zwift took it for a trainer speaking Zwift's own protocol: it sent its grade there and expected power the same way, so FTMS power disappeared. Zwift also cached that service list by the device's serial number and MAC and kept reconnecting to look for it, so the bike's identity changed once (`-bike2`, `0A-…`).
 
 ## XIAO ANT
 

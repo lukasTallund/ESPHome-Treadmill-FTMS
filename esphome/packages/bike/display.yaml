@@ -119,7 +119,7 @@ display:
         line("Actuator", motor.empty() ? "-" : motor);
         value(id(resistance_target_position).state, "%.0f %%", text, sizeof(text));
         line("Target", text);
-        snprintf(text, sizeof(text), "%+.0f", id(resistance_gear).has_state() ? id(resistance_gear).state : 0.0f);
+        snprintf(text, sizeof(text), "%d%s", id(resistance).controller().gear(), id(dircon_ride).ride_shifting() ? " (Zwift)" : "");
         line("Gear", text);
         value(id(zwift_target_power).state, "%.0f W", text, sizeof(text));
         line("ERG", text);
@@ -128,7 +128,9 @@ display:
         line("ANT heart", device(id(xiao_bridge).heart_rate_device()));
         line("ANT ch", field("ch_status="));  // 0 off, 2 search, 3 track
         line("ANT rssi", field("rssi="));
-        line("Zwift", id(dircon_bike).has_clients() ? "connected" : "-");
+        line("Zwift", !id(dircon_bike).has_clients() ? "-" : id(dircon_ride).ride_connected() ? "bike + turns" : "bike");
+        snprintf(text, sizeof(text), "%s / %s", id(bc2_left).connected() ? "L" : "-", id(bc2_right).connected() ? "R" : "-");
+        line("Shifters", text);
         value(id(bike_wifi_signal).state, "%.0f dBm", text, sizeof(text));
         line("WiFi", text);
         return;
@@ -166,13 +168,16 @@ display:
         column(43, "TARGET", text);
         column(129, "DIFF", other);
       } else if (mode == "Simulation") {
-        snprintf(text, sizeof(text), "%+d", control.gear());
+        snprintf(text, sizeof(text), "%d", control.gear());
         snprintf(other, sizeof(other), "%.1f %%", control.grade());
         column(43, "GEAR", text);
         column(129, "GRADE", other);
+      } else if (control.fixed()) {
+        value(id(resistance_target_position).state, "%.0f %%", text, sizeof(text));
+        column(center, "RESISTANCE", text);
       } else {
-        snprintf(text, sizeof(text), "%d / %d", control.manual_level(), control.manual_levels());
-        column(center, "LEVEL", text);
+        snprintf(text, sizeof(text), "%d / %d", control.gear(), esphome::bike_controller::GEARS);
+        column(center, "GEAR", text);
       }
 
       it.horizontal_line(12, 154, 148, id(color_dim));

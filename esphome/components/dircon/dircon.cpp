@@ -39,6 +39,20 @@ bool Dircon::can_control_() const {
 #endif
   return owner_ < 0 || owner_ == current_client_;
 }
+// The bike's identity changed once ("-bike2", 0A) after Zwift had cached it
+// with the Zwift Ride service and kept reconnecting to look for it.
+std::string Dircon::identity_serial_() const {
+  return kickr_serial(get_mac_address() + (ride_only_ ? "-ride" : "-bike2"));
+}
+std::string Dircon::identity_mac_() const {
+  auto mac = get_mac_address_pretty();
+  mac.replace(0, 2, ride_only_ ? "06" : "0A");
+  std::replace(mac.begin(), mac.end(), ':', '-');
+  return mac;
+}
+std::string Dircon::service_uuids_() const {
+  return ride_only_ ? "0000fc82-0000-1000-8000-00805f9b34fb" : CYCLING_SERVICE_UUIDS;
+}
 #ifdef USE_ESP32_BLE_SERVER
 bool Dircon::write_(esp32_ble_server::BLECharacteristic *characteristic, const UUID &id, const Bytes &data) {
   if (cycling_) return false;
@@ -84,10 +98,26 @@ bool Dircon::listen_() {
 }
 void Dircon::setup() {
   if (cycling_) {
-    cycling_hostname_ = "dircon-bike-" + kickr_serial(get_mac_address() + "-" + std::to_string(port_));
-    install_cycling_profile(protocol_, kickr_serial(get_mac_address() + "-bike"),
-                            [this] { return cycling_power_; }, [this] { return cycling_cadence_; },
-                            [this] { return cycling_hr_; }, [this] { return cycling_indoor_bike_; });
+    cycling_hostname_ = std::string(ride_only_ ? "dircon-ride-" : "dircon-bike-") + kickr_serial(get_mac_address() + "-" + std::to_string(port_));
+    if (ride_only_) {
+      // Device Information and the controller only.
+      auto serial = identity_serial_();
+      protocol_.characteristics.clear();
+      protocol_.characteristics.push_back({uuid(0x180a), uuid(0x2a29), 1, [] { return Bytes{'E', 'S', 'P', 'H', 'o', 'm', 'e'}; }, {}});
+      protocol_.characteristics.push_back({uuid(0x180a), uuid(0x2a25), 1, [serial] { return Bytes(serial.begin(), serial.end()); }, {}});
+      zwift_ride_.on_write = [this](const Bytes &data) {
+        ESP_LOGD(TAG, "TCP %u client %d Zwift Ride write: %s", port_, current_client_, format_hex_pretty(data).c_str());
+      };
+      zwift_ride_.on_gear_ratio = [this](float ratio) {
+        ESP_LOGI(TAG, "Zwift gear ratio %.2f", ratio);
+        ride_gear_trigger_.trigger(ratio);
+      };
+      zwift_ride_.install(protocol_);
+    } else {
+      install_cycling_profile(protocol_, identity_serial_(),
+                              [this] { return cycling_power_; }, [this] { return cycling_cadence_; },
+                              [this] { return cycling_hr_; }, [this] { return cycling_indoor_bike_; });
+    }
     if (controllable_) {
       bike_control_.can_control = [this] { return can_control_(); };
       bike_control_.on_control = [this] {
@@ -129,6 +159,10 @@ void Dircon::close_(size_t index) {
   if (owner_ == static_cast<int>(index)) {
     owner_ = -1;
     if (cycling_) bike_control_.release();
+  }
+  if (zwift_ride_.connected() && !has_clients()) {
+    zwift_ride_.disconnect();
+    ESP_LOGI(TAG, "Zwift Ride controller disconnected");
   }
 }
 void Dircon::on_shutdown() {
@@ -194,12 +228,11 @@ bool Dircon::advertise_() {
     }
     cycling_host_registered_ = true;
     // Distinct locally administered identity prevents Zwift merging both devices by MAC.
-    auto mac = get_mac_address_pretty();
-    mac.replace(0, 2, "02");
-    std::replace(mac.begin(), mac.end(), ':', '-');
-    auto serial = kickr_serial(get_mac_address() + "-bike");
+    auto mac = identity_mac_();
+    auto serial = identity_serial_();
+    auto uuids = service_uuids_();
     mdns_txt_item_t txt[] = {{"mac-address", mac.c_str()}, {"serial-number", serial.c_str()},
-                             {"ble-service-uuids", CYCLING_SERVICE_UUIDS}};
+                             {"ble-service-uuids", uuids.c_str()}};
     error = mdns_service_add_for_host(name_.c_str(), "_wahoo-fitness-tnp", "_tcp", cycling_hostname_.c_str(), port_, txt, 3);
   } else {
     // Select this instance explicitly: the cycling instance can be first in the native mDNS list.
@@ -221,17 +254,15 @@ void Dircon::loop() {
     last_cycling_announcement_ = millis();
     char hostname[65];
     if (mdns_hostname_get(hostname) == ESP_OK) {
-      auto mac = get_mac_address_pretty();
-      mac.replace(0, 2, "02");
-      std::replace(mac.begin(), mac.end(), ':', '-');
+      auto mac = identity_mac_();
       for (const auto &ip : network::get_ip_addresses()) {
         if (!ip.is_set() || !ip.is_ip4()) continue;
         auto raw = static_cast<ip_addr_t>(ip);
         auto ipv4 = ntohl(ip4_addr_get_u32(ip_2_ip4(&raw)));
         auto packet = cycling_mdns_announcement(name_, cycling_hostname_, port_,
             {uint8_t(ipv4 >> 24), uint8_t(ipv4 >> 16), uint8_t(ipv4 >> 8), uint8_t(ipv4)},
-            {std::string("ble-service-uuids=") + CYCLING_SERVICE_UUIDS,
-             "serial-number=" + kickr_serial(get_mac_address() + "-bike"), "mac-address=" + mac});
+            {"ble-service-uuids=" + service_uuids_(),
+             "serial-number=" + identity_serial_(), "mac-address=" + mac});
         if (!send_mdns_announcement(packet, ip)) {
           ESP_LOGW(TAG, "Could not send cycling discovery announcement; retrying");
         } else {
@@ -295,6 +326,19 @@ void Dircon::loop() {
     }
     if (client.fd >= 0 && !flush_(client)) close_(i);
   }
+  if (ride_only_) {
+    bool was_connected = zwift_ride_.connected();
+    zwift_ride_.update(millis());
+    ZwiftRideController::Notification notification;
+    while (zwift_ride_.next(notification)) {
+      if (notification.id == ZwiftRideController::sync_tx())
+        ESP_LOGD(TAG, "Zwift Ride reply: %s", format_hex_pretty(notification.value).c_str());
+      for (size_t i = 0; i < clients_.size(); ++i)
+        if (clients_[i].fd >= 0 && clients_[i].session.subscribed(notification.id) &&
+            !queue_(clients_[i], Protocol::notification(notification.id, notification.value))) close_(i);
+    }
+    if (!was_connected && zwift_ride_.connected()) ESP_LOGI(TAG, "Zwift Ride controller connected");
+  }
   if (has_clients() && millis() - last_poll_ >= 1000) {
     last_poll_ = millis();
     poll_trigger_.trigger();
@@ -311,7 +355,8 @@ void Dircon::loop() {
         if (id == uuid(0x2AD9) || id == uuid(0x2A55) || id == wahoo_uuid(0xe03e) ||
             id == wahoo_uuid(0xe03d) || id == wahoo_uuid(0xe002) || id == wahoo_uuid(0xe004) ||
             id == wahoo_uuid(0xe03b) || id == wahoo_uuid(0xe040) ||
-            id == wahoo_uuid(0xe023) || id == wahoo_uuid(0xe018) || (cycling_ && id == uuid(0x2ADA))) continue;
+            id == wahoo_uuid(0xe023) || id == wahoo_uuid(0xe018) || (cycling_ && id == uuid(0x2ADA)) ||
+            id == ZwiftRideController::async_tx() || id == ZwiftRideController::sync_tx()) continue;
         if (client.fd >= 0) notify_(client, id);
       }
       current_client_ = -1;

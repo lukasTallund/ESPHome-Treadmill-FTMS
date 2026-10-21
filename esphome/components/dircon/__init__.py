@@ -17,6 +17,8 @@ def validate_control(config):
     keys = ("on_target_power", "on_target_resistance", "on_simulation", "on_control_stop")
     if config["controllable"] and config["profile"] != "cycling_power":
         raise cv.Invalid("controllable requires the cycling_power profile")
+    if "on_ride_gear" in config and config["profile"] != "zwift_ride":
+        raise cv.Invalid("on_ride_gear requires the zwift_ride profile")
     if not config["controllable"] and any(k in config for k in keys):
         raise cv.Invalid("Control automations require controllable: true")
     return config
@@ -30,7 +32,7 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.GenerateID(): cv.declare_id(Dircon),
     cv.Optional("port", default=36866): cv.port,
     cv.Optional("name", default="KICKR RUN"): cv.All(cv.string_strict, cv.Length(min=1, max=63)),
-    cv.Optional("profile", default="kickr_run"): cv.one_of("kickr_run", "cycling_power", lower=True),
+    cv.Optional("profile", default="kickr_run"): cv.one_of("kickr_run", "cycling_power", "zwift_ride", lower=True),
     cv.Optional("grade_characteristic_id"): cv.use_id(esp32_ble_server.BLECharacteristic),
     cv.Optional("on_poll"): automation.validate_automation(single=True),
     # Cycling profile only: FTMS control for a resistance controller.
@@ -39,6 +41,8 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.Optional("on_target_resistance"): automation.validate_automation(single=True),
     cv.Optional("on_simulation"): automation.validate_automation(single=True),
     cv.Optional("on_control_stop"): automation.validate_automation(single=True),
+    # zwift_ride profile only: Zwift's virtual gear ratio.
+    cv.Optional("on_ride_gear"): automation.validate_automation(single=True),
     cv.Optional("characteristics", default=[]): cv.ensure_list(cv.Schema({
         cv.Required("characteristic_id"): cv.use_id(esp32_ble_server.BLECharacteristic),
         cv.Required("service_uuid"): bt_uuid,
@@ -56,7 +60,9 @@ async def to_code(config):
     cg.add(var.set_port(config["port"]))
     cg.add(var.set_name(config["name"]))
     cg.add(var.set_cycling_profile(config["profile"] == "cycling_power"))
-    if config["profile"] == "cycling_power":
+    if config["profile"] == "zwift_ride":
+        cg.add(var.set_ride_only(True))
+    if config["profile"] in ("cycling_power", "zwift_ride"):
         esp32.add_idf_sdkconfig_option("CONFIG_MDNS_MULTIPLE_INSTANCE", True)
     if "grade_characteristic_id" in config:
         characteristic = await cg.get_variable(config["grade_characteristic_id"])
@@ -67,6 +73,8 @@ async def to_code(config):
     if "on_poll" in config:
         await automation.build_automation(var.get_poll_trigger(), [], config["on_poll"])
     cg.add(var.set_controllable(config["controllable"]))
+    if "on_ride_gear" in config:
+        await automation.build_automation(var.get_ride_gear_trigger(), [(cg.float_, "ratio")], config["on_ride_gear"])
     if "on_target_power" in config:
         await automation.build_automation(var.get_target_power_trigger(), [(cg.float_, "watts")], config["on_target_power"])
     if "on_target_resistance" in config:

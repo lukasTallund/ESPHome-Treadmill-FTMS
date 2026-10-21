@@ -1,5 +1,6 @@
 #pragma once
 #include "controller.h"
+#include "bc2.h"
 #include "esphome/core/component.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/text_sensor/text_sensor.h"
@@ -22,6 +23,7 @@ class BikeController : public PollingComponent {
   // Commands from buttons, Zwift and the motor package.
   void shift(int direction) { controller_.shift(direction); update(); }
   void set_manual(float level) { controller_.set_manual(level); update(); }
+  void set_gear_ratio(float ratio) { controller_.set_gear_ratio(ratio); update(); }
   void set_homed(bool homed) { controller_.set_homed(homed); update(); }
   void target_power(float watts) { controller_.target_power(watts); update(); }
   void target_resistance(float level) { controller_.target_resistance(level); update(); }

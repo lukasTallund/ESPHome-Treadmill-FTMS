@@ -4,9 +4,11 @@
 #include "kickr_run.h"
 #include "cycling_profile.h"
 #include "bike_control.h"
+#include "zwift_ride.h"
 #include "esphome/core/component.h"
 #include "esphome/core/automation.h"
 #include "esphome/core/defines.h"
+#include "esphome/core/hal.h"
 #ifdef USE_ESP32_BLE_SERVER
 #include "esphome/components/esp32_ble_server/ble_characteristic.h"
 #endif
@@ -21,8 +23,21 @@ class Dircon : public Component {
   void set_port(uint16_t port) { port_ = port; }
   void set_name(const std::string &name) { name_ = name; }
   void set_cycling_profile(bool cycling) { cycling_ = cycling; }
+  // A network device carrying only a Zwift Ride controller (FC82), for
+  // turns and virtual shifting from local buttons. It must not share the
+  // trainer's device: there Zwift took FC82 for its own trainer protocol and
+  // stopped reading FTMS power. Advertised like the cycling profile.
+  void set_ride_only(bool ride_only) { ride_only_ = cycling_ = ride_only; }
   // Cycling profile only: accept FTMS resistance, power and simulation targets.
   void set_controllable(bool controllable) { controllable_ = controllable; }
+  // zwift_ride profile: a ZwiftRideController::Button, pressed briefly;
+  // ignored until Zwift has connected to the controller.
+  void ride_press(uint32_t button) { zwift_ride_.press(button, millis()); }
+  bool ride_connected() const { return zwift_ride_.connected(); }
+  // Zwift runs virtual shifting through the controller: shift with the
+  // controller's shift buttons, and on_ride_gear reports Zwift's gear ratio.
+  bool ride_shifting() const { return zwift_ride_.shifting(); }
+  Trigger<float> *get_ride_gear_trigger() { return &ride_gear_trigger_; }
   Trigger<float> *get_target_power_trigger() { return &target_power_trigger_; }
   Trigger<float> *get_target_resistance_trigger() { return &target_resistance_trigger_; }
   Trigger<float, float, float, float> *get_simulation_trigger() { return &simulation_trigger_; }
@@ -61,6 +76,7 @@ class Dircon : public Component {
   bool listen_();
   bool advertise_();
   bool can_control_() const;
+  std::string service_uuids_() const;
   treadmill::dircon::Protocol protocol_;
   treadmill::dircon::KickrRunProfile kickr_run_;
 #ifdef USE_ESP32_BLE_SERVER
@@ -73,6 +89,13 @@ class Dircon : public Component {
   Trigger<float, float, float, float> simulation_trigger_;
   Trigger<> control_stop_trigger_;
   bool controllable_{false};
+  treadmill::dircon::ZwiftRideController zwift_ride_;
+  bool ride_only_{false};
+  Trigger<float> ride_gear_trigger_;
+  // Distinct serial and locally administered MAC per device, so Zwift does
+  // not merge the bike and the controller.
+  std::string identity_serial_() const;
+  std::string identity_mac_() const;
   int listener_{-1}, current_client_{-1}, owner_{-1};
   uint16_t port_{36866};
   std::string name_{"KICKR RUN"};

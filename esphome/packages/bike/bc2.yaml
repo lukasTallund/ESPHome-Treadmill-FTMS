@@ -1,0 +1,93 @@
+# Two CYCPLUS BC2 shifters over BLE (packages/bike: the bike board has no BLE
+# server, so both connections are free). Left unit: gear down/up, the same 24
+# gears locally and in Zwift; while Zwift runs virtual shifting through the
+# controller, the shifts go to Zwift and its gear comes back (on_ride_gear). Right unit: turns at intersections in
+# Zwift through a Zwift Ride controller, a second DirCon device (pair it under
+# Controls): - left, + right (each followed by A, which Zwift asks for to
+# take the turn), hold + A alone (straight on), hold - U-turn.
+esp32_ble_tracker:
+  scan_parameters:
+    continuous: true  # finds the units again after they sleep
+
+ble_client:
+  - id: bc2_left
+    mac_address: ${bc2_left_mac}
+    auto_connect: true
+  - id: bc2_right
+    mac_address: ${bc2_right_mac}
+    auto_connect: true
+
+dircon:
+  - id: dircon_ride
+    profile: zwift_ride
+    name: KICKR BIKE PRO
+    port: 36868
+    on_ride_gear:
+      then:
+        - lambda: |-
+            id(resistance).set_gear_ratio(ratio);
+            id(bike_activity_ms) = millis();
+
+sensor:
+  - platform: ble_client
+    type: characteristic
+    id: bc2_left_battery
+    name: Left Shifter Battery
+    ble_client_id: bc2_left
+    service_uuid: 6e400001-b5a3-f393-e0a9-e50e24dcca9e
+    characteristic_uuid: 6e400003-b5a3-f393-e0a9-e50e24dcca9e
+    notify: true
+    update_interval: never
+    unit_of_measurement: "%"
+    device_class: battery
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    filters:
+      - delta: 1
+    lambda: |-
+      static esphome::bike_controller::Bc2Decoder decoder;
+      if (!decoder.decode(x.data(), x.size())) return NAN;
+      int steps = decoder.clicks(0) - decoder.clicks(1);
+      if (steps != 0) {
+        using Ride = treadmill::dircon::ZwiftRideController;
+        bool zwift = id(dircon_ride).ride_shifting();
+        ESP_LOGI("bc2", "Left shifter: %+d%s", steps, zwift ? " (Zwift)" : "");
+        for (int i = 0; i < abs(steps); ++i) {
+          if (zwift) id(dircon_ride).ride_press(steps > 0 ? Ride::SHIFT_UP_RIGHT : Ride::SHIFT_UP_LEFT);
+          else id(resistance).shift(steps > 0 ? +1 : -1);
+        }
+      }
+      if (steps != 0 || decoder.long_press(0) || decoder.long_press(1)) id(bike_activity_ms) = millis();
+      return decoder.battery();
+  - platform: ble_client
+    type: characteristic
+    id: bc2_right_battery
+    name: Right Shifter Battery
+    ble_client_id: bc2_right
+    service_uuid: 6e400001-b5a3-f393-e0a9-e50e24dcca9e
+    characteristic_uuid: 6e400003-b5a3-f393-e0a9-e50e24dcca9e
+    notify: true
+    update_interval: never
+    unit_of_measurement: "%"
+    device_class: battery
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    filters:
+      - delta: 1
+    lambda: |-
+      using Ride = treadmill::dircon::ZwiftRideController;
+      static esphome::bike_controller::Bc2Decoder decoder;
+      if (!decoder.decode(x.data(), x.size())) return NAN;
+      uint32_t button = 0;
+      const char *name = "";
+      if (decoder.long_press(0)) { button = Ride::A; name = "A"; }
+      else if (decoder.long_press(1)) { button = Ride::DOWN; name = "U-turn"; }
+      else if (decoder.clicks(0) > 0) { button = Ride::RIGHT; name = "right"; }
+      else if (decoder.clicks(1) > 0) { button = Ride::LEFT; name = "left"; }
+      if (button != 0) {
+        ESP_LOGI("bc2", "Right shifter: %s%s", name, id(dircon_ride).ride_connected() ? "" : " (Zwift Ride not connected)");
+        id(dircon_ride).ride_press(button);
+        if (button == Ride::LEFT || button == Ride::RIGHT) id(dircon_ride).ride_press(Ride::A);
+        id(bike_activity_ms) = millis();
+      }
+      return decoder.battery();

@@ -15,7 +15,7 @@ XIAO firmware includes ANT heart-rate and ANT+ Bicycle Power reception, neither 
 | Entry point | Board | Contents | Status |
 | --- | --- | --- | --- |
 | `config-treadmill.yaml` | Treadmill | Treadmill with DirCon and its XIAO (ANT+ heart rate, footpod) | In use |
-| `config-bike.yaml` | Bike | ANT+ heart rate and pedals via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control, resistance controller with the servo (stepper as a one-line alternative); no BLE server | Servo, calibration and manual resistance verified on the bench; XIAO and Zwift control untested |
+| `config-bike.yaml` | Bike | ANT+ heart rate and pedals via the bike XIAO, DirCon `KICKR BIKE` accepting Zwift control, resistance controller with the servo (stepper as a one-line alternative), two BC2 shifters and a Zwift Ride controller; no BLE server | Servo, pedals and heart rate over the XIAO, Zwift power and Controllable pairing and local shifting verified; turns and Zwift's virtual shifting untested |
 
 The combined treadmill + bike builds were removed once the bike got its own board.
 
@@ -23,7 +23,7 @@ Power: the bike stays powered like a smart trainer and sleeps when unused (`pack
 
 Hardware tests for each part are listed in [the bike hardware test checklist](BIKE_HARDWARE_TESTS.md).
 
-Servo alternative (`packages/bike/servo.yaml`): a servo knows its absolute position, so it needs no homing; the controller's 0–100 % maps linearly to a pulse width between "Servo Pulse At 0%" (slack) and "Servo Pulse At 100%" (full resistance), with a speed limit ("Servo Speed", %/s) so shifts do not jerk the cable. The DS3245SG gives about 35 kg·cm (3.4 Nm) at 5 V, roughly 130 N on a 25 mm arm against the measured 7–30 N, and its 2 µs dead band is about 0.3°. A 25 mm arm covers the 4 cm cable travel in about 90° of its 270°. Calibration: turn on "Servo Calibration Mode" (the slider starts at the current pulse, so nothing jumps), move "Servo Jog Pulse" to the slack end and press "Set Servo 0% Here", then to full resistance short of the end stop and press "Set Servo 100% Here". The stepper has the same: after homing, "Motor Calibration Mode", "Motor Jog Position" (mm from the stop) and "Set Motor 100% Here", stored in the runtime "Motor Travel" number.
+Servo (`packages/bike/servo.yaml`, the primary actuator; the cable now runs on a wheel of about 7 cm circumference on the servo): a servo knows its absolute position, so it needs no homing; the controller's 0–100 % maps linearly to a pulse width between "Servo Pulse At 0%" (slack) and "Servo Pulse At 100%" (full resistance), with a speed limit ("Servo Speed", %/s) so shifts do not jerk the cable. The DS3245SG holds its position without pulses and the cable cannot back-drive it, so the pulses stop after 2 s without movement ("Servo Release When Still"), which silences its holding buzz. The 3.3 V signal works without a level shifter. The DS3245SG gives about 35 kg·cm (3.4 Nm) at 5 V, roughly 130 N on a 25 mm arm against the measured 7–30 N, and its 2 µs dead band is about 0.3°. A 25 mm arm covers the 4 cm cable travel in about 90° of its 270°. Calibration: turn on "Servo Calibration Mode" (the slider starts at the current pulse, so nothing jumps), move "Servo Jog Pulse" to the slack end and press "Set Servo 0% Here", then to full resistance short of the end stop and press "Set Servo 100% Here". The stepper has the same: after homing, "Motor Calibration Mode", "Motor Jog Position" (mm from the stop) and "Set Motor 100% Here", stored in the runtime "Motor Travel" number.
 
 Also needed for the servo: its own 5–7.4 V supply rated at least 5 A (stall current 3.5 A at 5 V, 5.8 A at 8.4 V), for example a buck converter from the 24 V adapter, never the ESP32 board's 5 V; a 470–1000 µF capacitor at the servo's supply; a shared ground with the ESP32; the 3.3 V signal is normally accepted by hobby servos. Mechanically: a bracket for the 40 × 20 mm body, the included 25T metal horn and a clamp to fix the cable to the horn.
 
@@ -52,19 +52,19 @@ The ESP32 owns the operating mode, targets and motor position. Zwift and buttons
 
 DirCon provides Power Source, Cadence, Heart Rate and the planned Controllable functionality. Add FTMS Control Point, supported targets and status reporting for commands actually implemented. Logs must establish which simulation and ERG commands Android Zwift uses. Resistance is a control command and potentially a measurement field, not an additional pairing category to assume will appear in Zwift.
 
-Route selection requires a separate integration for Zwift controller commands. FTMS control does not automatically provide button navigation. [BikeControl demonstrates a possible Zwift bridge](https://github.com/OpenBikeControl/bikecontrol/blob/main/INSTRUCTIONS_ZWIFT.md), but implementation on our ESP32 and Android client remains unverified. Test this before completing the mechanical build.
+Route selection uses a Zwift Ride controller emulated over DirCon, as [BikeControl](https://github.com/OpenBikeControl/bikecontrol/blob/main/INSTRUCTIONS_ZWIFT.md) does; see the DirCon section of [the transports guide](OPTIONAL_TRANSPORTS.md).
 
 ## Operating modes and button mapping
 
 | Mode | Resistance source | Shifting button behavior |
 | --- | --- | --- |
-| Manual | Local resistance setting within the calibrated range | Increase or decrease resistance; works without networking |
-| Simulation | Zwift simulation parameters, local gear and calibration | Change the local gear and resulting load |
-| ERG | Local regulator follows Zwift's power target using Favero feedback | Initial proposal: shifting leaves ERG and enters manual mode |
+| Manual | The gear on the flat, or a fixed position (a Zwift resistance target, a stop) | Shift one gear; works without networking |
+| Simulation | The gear plus Zwift's grade (`sim_gain` % per grade %) | Shift one gear |
+| ERG | Local regulator follows Zwift's power target using pedal feedback | Shifting leaves ERG for the gear nearest the current position |
 
-The ERG button behavior is a proposed initial choice. Local power-target adjustment can be added later. Do not both send a shift to Zwift and change the local gear for the same press, which could apply the change twice.
+The gearbox is the same with and without Zwift: Zwift's 24 virtual-shifting ratios, starting at gear 8. On the flat a gear's position is linear in log(ratio) between `gear_low` (gear 1, 0 %) and `gear_high` (gear 24, 75 %), leaving travel for climbs; with an even brake each gear then adds about the same ratio of power. While Zwift runs virtual shifting through the Zwift Ride controller, the left shifter sends Zwift's shift buttons instead of shifting locally and Zwift's gear ratio sets the gear, so one press is never applied twice and Zwift shows the same gear.
 
-The left BC2 controls resistance/gear down and up. The right BC2 controls left and right route selection. Double presses and long presses are unnecessary initially. Test Android keyboard shortcuts separately; retain touch input for commands without working keyboard support.
+The left BC2 (`bc2_left_mac`) shifts down (−) and up (+). The right BC2 takes turns through the Zwift Ride controller: − left and + right, each followed by A (Zwift asks for A to take the turn), hold + for A alone (straight on), hold − for a U-turn.
 
 ## Using two BC2 controllers
 
@@ -76,7 +76,7 @@ There is no known protocol-level reason to require buying the units separately. 
 
 With the pedals on ANT+, the proposed system needs two simultaneous BLE clients: the two BC2 units (three if falling back to Favero over BLE). A BLE connection to Zwift for controller output would add a server connection; a temporary BLE heart-rate receiver adds another client. Configure the installed ESPHome/ESP-IDF stack's connection limits explicitly and validate client/server coexistence. [ESPHome documents a default total of three connections, shared between client and server roles](https://next.esphome.io/components/esp32_ble/). Display RAM does not remove Bluetooth stack limits or Wi-Fi radio contention. Stress-test networking, display updates, motor operation and reconnection together.
 
-Zwift route selection is a separate integration risk whether using one BC2 or two. Local resistance buttons can be implemented independently of that output path.
+Implemented in `packages/bike/bc2.yaml` with `bike_controller/bc2.h`: both units connect by address. Frames (14 bytes): `fe ef ff ee 02 06`, the states of + and − (0 not pressed since start, 1 pressed, 2 held, 3 released), a counter per button that advances with every state change, the battery, a zero byte, a flag that toggled when the + counter wrapped, and a sum of bytes 5–11. The units report about twice a second, so a whole click can arrive in one frame; the counters recover merged or lost clicks. The batteries appear in Home Assistant.
 
 ## Mechanics and regulation
 
@@ -149,7 +149,7 @@ The ordered-item status comes from product information supplied by the user. Thi
 | A4988/DRV8825 expansion carrier | 1 of 3 ordered | Ordered: GERUI, 12–30 V, "5 V logic", DIP microstep switches. It does not route PDN_UART or DIAG, and 5 V logic would put 5 V on DIAG/UART into the ESP32 (not 5 V tolerant): feed its logic supply from 3.3 V, set the DIP switches off (UART address 0) and wire PDN_UART and DIAG directly, or skip it |
 | XIAO nRF52840 for the bike | 1 | Additional board if the ordered one stays with the treadmill; validate ANT firmware first |
 | nRF52840 SWD programmer compatible with the toolchain | 1 shared | Check existing equipment; the current XIAO build requires SWD |
-| CYCPLUS BC2 | 2 | Ordered; independent operation remains untested |
+| CYCPLUS BC2 | 2 | Both connected at once and decoded |
 | DC/DC converter providing regulated 5 V | 1 | Proposed minimum 2 A with margin; input range must cover the selected motor supply |
 | Home and opposite end limit switches | 2 | Mechanically activated switches; consider NC wiring to detect broken wiring |
 | Linear guide, carriage and T8 nut | 1 set | Size after measuring travel; check whether a suitable nut accompanies the motor |

@@ -101,10 +101,14 @@ Wiring (BTT TMC2209 V1.2): STEP, DIR, EN (active low), DIAG (upward pin) to the 
 - [ ] Close Zwift mid-workout: `Zwift Control Mode: Stopped`, controller stays at the current load in Manual; local buttons work.
 - [ ] Shifting in ERG leaves ERG for Manual at the current position.
 
-## 9. BC2 buttons (not implemented yet)
+## 9. BC2 buttons and Zwift controls
 
-- [ ] Capture raw notifications from each unit (`6e400003-…`) for every button press/release; confirm the byte layout before writing the decoder.
-- [ ] Two units connected at once, identified by address; sleep/wake and reconnection.
+- [x] Raw notifications from each unit captured and decoded (`bike_controller/bc2.h`).
+- [x] Both units connected at once, identified by address; the left unit shifts locally.
+- [ ] Sleep/wake and reconnection during a ride.
+- [ ] Zwift pairs `KICKR BIKE` (Power, Controllable) and `KICKR BIKE PRO` (Controls) at once without losing power.
+- [ ] Turns: − left, + right at an intersection; hold − for a U-turn.
+- [ ] Virtual shifting: with Zwift showing a gear, the left unit changes Zwift's gear and the bike's resistance follows ("Zwift gear ratio" in the log, "(Zwift)" after the gear in the Debug view).
 
 ## 9b. Standby
 
