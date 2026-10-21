@@ -92,6 +92,16 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: ALWAYS_OFF
+  # The DS3245SG holds its position without pulses, and the cable cannot back
+  # drive it: stopping the pulses once the servo is still silences its
+  # holding buzz. Pulses resume with the next change.
+  - platform: template
+    id: servo_release_idle
+    name: Servo Release When Still
+    icon: mdi:volume-off
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
   # On: the controller output drives the servo (a servo needs no homing).
   # Off: no pulses; many digital servos then hold or relax, so check yours.
   - platform: template
@@ -183,6 +193,17 @@ interval:
           position += std::clamp(target - position, -step, step);
           float pulse_us = min_us + position / 100.0f * (max_us - min_us);
           pulse_now = pulse_us;
+          // Still for 2 s (not in calibration): stop the pulses.
+          static uint32_t moved_ms = 0;
+          static bool released = false;
+          uint32_t now = millis();
+          if (std::fabs(position - previous) > 0.001f || calibrating || !id(servo_release_idle).state) moved_ms = now;
+          if (now - moved_ms >= 2000) {
+            if (!released) id(resistance_servo_pwm).set_level(0.0f);
+            released = true;
+            return;
+          }
+          released = false;
           id(resistance_servo_pwm).set_level(pulse_us / 20000.0f);  // 50 Hz frame = 20 ms
           if (std::fabs(position - previous) > 0.001f || publish_next) {
             publish_next = false;
