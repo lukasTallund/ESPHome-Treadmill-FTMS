@@ -29,6 +29,7 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
                                                          state_class=STATE_CLASS_MEASUREMENT),
     cv.Optional("gear"): sensor.sensor_schema(accuracy_decimals=0),
     cv.Optional("mode"): text_sensor.text_sensor_schema(),
+    cv.Optional("event"): text_sensor.text_sensor_schema(),
     **{cv.Optional(key, default=value): cv.float_ for key, value in FLOAT_SETTINGS.items()},
     cv.Optional("start_gear", default=8): cv.int_range(min=1, max=24),
     cv.Optional("power_filter", default="1s"): cv.positive_time_period_milliseconds,
@@ -54,3 +55,5 @@ async def to_code(config):
         cg.add(var.set_gear_sensor(await sensor.new_sensor(config["gear"])))
     if "mode" in config:
         cg.add(var.set_mode_sensor(await text_sensor.new_text_sensor(config["mode"])))
+    if "event" in config:
+        cg.add(var.set_event_sensor(await text_sensor.new_text_sensor(config["event"])))

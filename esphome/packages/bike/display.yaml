@@ -1,23 +1,53 @@
-# 1.47" ST7789 (172x320) on the bike board, a Waveshare ESP32-S3-LCD-1.47B:
-# LCD on GPIO39-42/45, backlight on GPIO46 (GPIO48 on the original 1.47).
-# The SD slot uses GPIO14-18/21, the RGB LED GPIO38.
+# 2" ST7789T3 (240x320) with CST816D touch on the bike board, a Waveshare
+# ESP32-S3-Touch-LCD-2 (schematic ESP32-S3-Touch-LCD-2-SchDoc): LCD SPI on
+# GPIO38/39 (shared with the TF slot, CS GPIO41), CS GPIO45, DC GPIO42, no
+# reset; backlight GPIO1 through a transistor; touch and the QMI8658 IMU on
+# I2C GPIO48/47, touch interrupt GPIO46; battery ADC GPIO5. Holding the
+# screen for half a second switches between the Ride and Debug views; short
+# touches are ignored, because interference on the bike produced phantom taps.
 psram:
   mode: octal
   speed: 80MHz
 
 spi:
   - id: display_spi
-    clk_pin: GPIO40
-    mosi_pin:
-      number: GPIO45
-      ignore_strapping_warning: true
+    clk_pin: GPIO39
+    mosi_pin: GPIO38
+
+i2c:
+  - id: touch_i2c
+    sda: GPIO48
+    scl: GPIO47
+
+touchscreen:
+  - platform: cst816
+    id: bike_touch
+    i2c_id: touch_i2c
+    interrupt_pin:
+      number: GPIO46
+      ignore_strapping_warning: true  # a strapping pin, but the board's touch interrupt
+    display: bike_display
+    on_touch:
+      - lambda: id(touch_started_ms) = millis();
+    on_release:
+      - if:
+          condition:
+            lambda: return millis() - id(touch_started_ms) >= 500;
+          then:
+            - select.next:
+                id: display_view
+                cycle: true
+            - lambda: id(bike_activity_ms) = millis();
+
+globals:
+  - id: touch_started_ms
+    type: uint32_t
+    initial_value: '0' 
 
 output:
   - platform: ledc
     id: display_backlight_output
-    pin:
-      number: GPIO46
-      ignore_strapping_warning: true  # a strapping pin, but the board's backlight
+    pin: GPIO1
     channel: 0  # its own LEDC timer; see servo.yaml
 
 light:
@@ -81,13 +111,11 @@ display:
     model: ST7789V
     spi_id: display_spi
     dimensions:
-      width: 172
+      width: 240
       height: 320
-      offset_width: 34
     invert_colors: true
-    cs_pin: GPIO42
-    dc_pin: GPIO41
-    reset_pin: GPIO39
+    cs_pin: GPIO45
+    dc_pin: GPIO42
     rotation: 0  # mounted upright
     update_interval: 500ms
     lambda: |-
@@ -97,7 +125,7 @@ display:
       char text[48];
       std::string mode = id(resistance_mode).has_state() ? id(resistance_mode).state : "Manual";
       std::string motor = id(resistance_motor_state).has_state() ? id(resistance_motor_state).state : "";
-      const int center = it.get_width() / 2;
+      const int width = it.get_width(), center = width / 2, right = width - 4;
 
       if (id(display_view).current_option() == std::string("Debug")) {
         std::string ant = id(ant_last_line).has_state() ? id(ant_last_line).state : "";
@@ -110,7 +138,7 @@ display:
         int y = 2;
         auto line = [&](const char *label, const std::string &text) {
           it.print(4, y, id(font_small), id(color_dim), TextAlign::TOP_LEFT, label);
-          it.print(168, y, id(font_small), TextAlign::TOP_RIGHT, text.c_str());
+          it.print(right, y, id(font_small), TextAlign::TOP_RIGHT, text.c_str());
           y += 22;
         };
         it.print(4, y, id(font_medium), id(color_accent), TextAlign::TOP_LEFT, "DEBUG");
@@ -119,8 +147,8 @@ display:
         line("Actuator", motor.empty() ? "-" : motor);
         value(id(resistance_target_position).state, "%.0f %%", text, sizeof(text));
         line("Target", text);
-        snprintf(text, sizeof(text), "%d%s", id(resistance).controller().gear(), id(dircon_ride).ride_shifting() ? " (Zwift)" : "");
-        line("Gear", text);
+        snprintf(text, sizeof(text), "L%d G%d", id(resistance).controller().level(), id(resistance).controller().gear());
+        line("Level/gear", text);
         value(id(zwift_target_power).state, "%.0f W", text, sizeof(text));
         line("ERG", text);
         auto device = [](uint16_t number) { return number ? std::to_string(number) : std::string("-"); };
@@ -144,17 +172,17 @@ display:
       const char *label = mode == "ERG" ? "ERG" : mode == "Simulation" ? "SIM" : "MANUAL";
       it.print(4, 2, id(font_medium), mode_color, TextAlign::TOP_LEFT, label);
       if (motor != "Homed" && motor != "Ready")
-        it.print(168, 6, id(font_small), id(color_warning), TextAlign::TOP_RIGHT, motor.c_str());
+        it.print(right, 6, id(font_small), id(color_warning), TextAlign::TOP_RIGHT, motor.c_str());
       if (mode == "ERG" && control.erg_holding())
-        it.print(168, 6, id(font_small), id(color_warning), TextAlign::TOP_RIGHT, "HOLD");
+        it.print(right, 6, id(font_small), id(color_warning), TextAlign::TOP_RIGHT, "HOLD");
 
       float power = id(cycling_power).state;
       value(power, "%.0f", text, sizeof(text));
-      int x1, y1, width, height;
-      it.get_text_bounds(0, 0, text, id(font_large), TextAlign::TOP_LEFT, &x1, &y1, &width, &height);
-      int left = center - (width + 18) / 2;
+      int x1, y1, text_width, text_height;
+      it.get_text_bounds(0, 0, text, id(font_large), TextAlign::TOP_LEFT, &x1, &y1, &text_width, &text_height);
+      int left = center - (text_width + 18) / 2;
       it.print(left, 26, id(font_large), TextAlign::TOP_LEFT, text);
-      it.print(left + width + 3, 76, id(font_medium), id(color_dim), TextAlign::TOP_LEFT, "W");
+      it.print(left + text_width + 3, 76, id(font_medium), id(color_dim), TextAlign::TOP_LEFT, "W");
 
       auto column = [&](int x, const char *name, const char *text) {
         it.print(x, 104, id(font_small), id(color_dim), TextAlign::TOP_CENTER, name);
@@ -165,27 +193,24 @@ display:
         float target = control.target_power();
         value(target, "%.0f W", text, sizeof(text));
         value(power - target, "%+.0f W", other, sizeof(other));
-        column(43, "TARGET", text);
-        column(129, "DIFF", other);
+        column(width / 4, "TARGET", text);
+        column(width * 3 / 4, "DIFF", other);
       } else if (mode == "Simulation") {
         snprintf(text, sizeof(text), "%d", control.gear());
         snprintf(other, sizeof(other), "%.1f %%", control.grade());
-        column(43, "GEAR", text);
-        column(129, "GRADE", other);
-      } else if (control.fixed()) {
-        value(id(resistance_target_position).state, "%.0f %%", text, sizeof(text));
-        column(center, "RESISTANCE", text);
+        column(width / 4, "GEAR", text);
+        column(width * 3 / 4, "GRADE", other);
       } else {
-        snprintf(text, sizeof(text), "%d / %d", control.gear(), esphome::bike_controller::GEARS);
-        column(center, "GEAR", text);
+        snprintf(text, sizeof(text), "%d / %d", control.level(), esphome::bike_controller::LEVELS);
+        column(center, "LEVEL", text);
       }
 
-      it.horizontal_line(12, 154, 148, id(color_dim));
+      it.horizontal_line(12, 154, width - 24, id(color_dim));
       value(id(cycling_cadence).state, "%.0f", text, sizeof(text));
       it.print(center, 160, id(font_value), TextAlign::TOP_CENTER, text);
       it.print(center, 214, id(font_small), id(color_dim), TextAlign::TOP_CENTER, "rpm");
 
-      it.horizontal_line(12, 240, 148, id(color_dim));
+      it.horizontal_line(12, 240, width - 24, id(color_dim));
       value(id(heart_rate_sensor).state, "%.0f", text, sizeof(text));
       it.print(center, 246, id(font_value), id(color_heart), TextAlign::TOP_CENTER, text);
       it.print(center, 300, id(font_small), id(color_dim), TextAlign::TOP_CENTER, "bpm");

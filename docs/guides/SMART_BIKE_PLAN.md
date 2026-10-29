@@ -58,13 +58,13 @@ Route selection uses a Zwift Ride controller emulated over DirCon, as [BikeContr
 
 | Mode | Resistance source | Shifting button behavior |
 | --- | --- | --- |
-| Manual | The gear on the flat, or a fixed position (a Zwift resistance target, a stop) | Shift one gear; works without networking |
-| Simulation | The gear plus Zwift's grade (`sim_gain` % per grade %) | Shift one gear |
-| ERG | Local regulator follows Zwift's power target using pedal feedback | Shifting leaves ERG for the gear nearest the current position |
+| Manual | One of 24 levels, evenly spaced over the travel; no grade | Step one level; works without networking |
+| Simulation | A gear from Zwift's gearbox plus Zwift's grade (`sim_gain` % per grade %) | Shift one gear |
+| ERG | Local regulator follows Zwift's power target using pedal feedback | Nothing: Zwift owns the target |
 
-The gearbox is the same with and without Zwift: Zwift's 24 virtual-shifting ratios, starting at gear 8. On the flat a gear's position is linear in log(ratio) between `gear_low` (gear 1, 0 %) and `gear_high` (gear 24, 75 %), leaving travel for climbs; with an even brake each gear then adds about the same ratio of power. While Zwift runs virtual shifting through the Zwift Ride controller, the left shifter sends Zwift's shift buttons instead of shifting locally and Zwift's gear ratio sets the gear, so one press is never applied twice and Zwift shows the same gear.
+The base mode is Manual, the default after every boot, or Simulation, chosen with "Resistance Base Mode" in Home Assistant. Zwift's power target switches to ERG from either; when Zwift's ERG toggle goes off (it sends simulation parameters instead) or Zwift stops, the base mode returns, Manual at the level nearest the current load. Zwift's grade applies only in Simulation and its resistance targets are ignored, so Manual stays local; "Test Grade" sets a grade for trying Simulation without Zwift. "Resistance Event" in Home Assistant records what last changed the resistance (a button, Zwift's ERG on or off, a mode change), so an unexpected jump can be traced in the history. Each mode keeps its own step (Manual level, Simulation gear). The Simulation gearbox is Zwift's 24 virtual-shifting ratios, starting at gear 8: on the flat a gear's position is linear in log(ratio) between `gear_low` (gear 1, 0 %) and `gear_high` (gear 24, 75 %), leaving travel for climbs. Zwift's own virtual shifting (its gear ratio through the Zwift Ride controller, `set_gear_ratio`) is implemented but not used yet.
 
-The left BC2 (`bc2_left_mac`) shifts down (−) and up (+). The right BC2 takes turns through the Zwift Ride controller: − left and + right, each followed by A (Zwift asks for A to take the turn), hold + for A alone (straight on), hold − for a U-turn.
+The left BC2 (`bc2_left_mac`) steps down (−) and up (+). The right BC2 takes turns through the Zwift Ride controller: − left and + right, each followed by A (Zwift asks for A to take the turn), hold + for A alone (straight on), hold − for a U-turn.
 
 ## Using two BC2 controllers
 
@@ -76,7 +76,7 @@ There is no known protocol-level reason to require buying the units separately. 
 
 With the pedals on ANT+, the proposed system needs two simultaneous BLE clients: the two BC2 units (three if falling back to Favero over BLE). A BLE connection to Zwift for controller output would add a server connection; a temporary BLE heart-rate receiver adds another client. Configure the installed ESPHome/ESP-IDF stack's connection limits explicitly and validate client/server coexistence. [ESPHome documents a default total of three connections, shared between client and server roles](https://next.esphome.io/components/esp32_ble/). Display RAM does not remove Bluetooth stack limits or Wi-Fi radio contention. Stress-test networking, display updates, motor operation and reconnection together.
 
-Implemented in `packages/bike/bc2.yaml` with `bike_controller/bc2.h`: both units connect by address. Frames (14 bytes): `fe ef ff ee 02 06`, the states of + and − (0 not pressed since start, 1 pressed, 2 held, 3 released), a counter per button that advances with every state change, the battery, a zero byte, a flag that toggled when the + counter wrapped, and a sum of bytes 5–11. The units report about twice a second, so a whole click can arrive in one frame; the counters recover merged or lost clicks. The batteries appear in Home Assistant.
+Implemented in `packages/bike/bc2.yaml` with `bike_controller/bc2.h`: both units connect by address. Frames (14 bytes): `fe ef ff ee 02 06`, the states of + and − (0 not pressed since start, 1 pressed, 2 held, 3 released), a counter per button that advances with every state change, the battery, a zero byte, a flag that toggled when the + counter wrapped, and a sum of bytes 5–11. The units report about twice a second, so a whole click can arrive in one frame; the counters recover merged or lost clicks. A unit that slept restarts its counters, so the decoder resets on every connection and ignores implausible jumps (once read as a burst of downshifts). The batteries appear in Home Assistant.
 
 ## Mechanics and regulation
 
@@ -142,7 +142,7 @@ The ordered-item status comes from product information supplied by the user. Thi
 | Item | Quantity | Status and selection |
 | --- | --- | --- |
 | Favero MX-1 and Garmin HRM Pro Plus | Existing | Reuse; pedals and heart rate via ANT+ (BLE pedal fallback remains) |
-| ESP32-S3 with 1.47 inch display, 16 MB flash and 8 MB PSRAM | 1 | Waveshare ESP32-S3-LCD-1.47B (ST7789 172×320): LCD on GPIO39–42/45, backlight GPIO46, SD GPIO14–18/21, RGB LED GPIO38; header pins GP0, GP2–GP11 and TX/RX (43/44). Display verified |
+| ESP32-S3 with 2 inch touch display, 16 MB flash and 8 MB PSRAM | 1 | Waveshare ESP32-S3-Touch-LCD-2 (ST7789T3 240×320, CST816D touch): LCD SPI GPIO38/39, CS GPIO45, DC GPIO42, backlight GPIO1, touch/IMU I2C GPIO48/47 (interrupt GPIO46), TF CS GPIO41, battery ADC GPIO5. Replaced the ESP32-S3-LCD-1.47B after its screen broke |
 | NEMA17 with integrated 300 mm T8 lead screw | 1 | Ordered: JoyNano H40-T8, 1.8°, 1.68 A/phase, 1.65 Ω, 3.2 mH, 40 Ncm holding. Lead not stated (T8 screws are usually 8 mm/rev, some 2 mm): measure |
 | TMC2209 module | 1 | Ordered: BIGTREETECH TMC2209 V1.2 (sold by KINGPRINTER), Rsense 0.11 Ω, VM 5.5–28 V, logic 3.3–5 V. UART on PDN_UART (fourth pin, left row): ESP TX through 1 kΩ, ESP RX direct; DIAG on the upward pin |
 | Adjustable 3–24 V adapter, advertised maximum 5 A | 1 | Ordered; verify polarity and capacity at the selected voltage. Prefer 24 V for the motor (more torque at speed with 3.2 mH; the motor's "12 V" is nominal under a current-controlled driver; TMC2209 max 28 V) |

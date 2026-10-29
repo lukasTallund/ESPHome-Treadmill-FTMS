@@ -45,7 +45,7 @@ Placeholders to replace as you go, all in `esphome/config-bike.yaml` unless note
 ## 4. Bike ESP32-S3 display board
 
 - [ ] Identify the board, schematic and free GPIOs; replace the pin placeholders. Avoid strapping pins (0, 3, 45, 46) and the display/SD pins.
-- [x] The board is a Waveshare ESP32-S3-LCD-1.47B: LCD GPIO39–42/45 with the backlight on GPIO46 (not 48 as on the original 1.47); the display works. The display shows mode, power, resistance/gear/target, cadence and heart rate; check orientation, colours (inversion) and the 34-pixel offset. If the image is shifted or mirrored, adjust `offset_width`/`rotation` in `packages/bike/display.yaml`.
+- [ ] The board is a Waveshare ESP32-S3-Touch-LCD-2 (replacing the ESP32-S3-LCD-1.47B, whose screen broke): display (ST7789T3, 240×320), backlight GPIO1 and a tap switching Ride/Debug; servo on IO4, XIAO on IO43/IO44.
 - [ ] Wire the XIAO both ways (ESP TX → XIAO D7, XIAO D6 → ESP RX, GND); repeat sections 1–3 on this board.
 - [ ] DirCon discovery and Zwift pairing work on Wi-Fi with no treadmill running.
 

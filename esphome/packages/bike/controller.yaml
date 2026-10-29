@@ -19,6 +19,9 @@ bike_controller:
   mode:
     id: resistance_mode
     name: Resistance Mode
+  event:
+    name: Resistance Event
+    icon: mdi:history
 
 # Shared with standby.yaml and the actuator packages: the last local
 # activity (button, calibration) and whether the bike is in standby.
@@ -29,6 +32,36 @@ globals:
   - id: bike_standby
     type: bool
     initial_value: 'false'
+
+# Base mode: Manual (levels, the default after boot) or Simulation (gears plus
+# Zwift's grade). Zwift's ERG takes over either and hands back to it.
+select:
+  - platform: template
+    name: Resistance Base Mode
+    icon: mdi:tune-variant
+    entity_category: config
+    options: [Manual, Simulation]
+    initial_option: Manual
+    optimistic: true
+    restore_value: false
+    on_value:
+      - lambda: id(resistance).set_base_mode(x);
+
+# Grade for trying Simulation without Zwift; Zwift's grade replaces it.
+number:
+  - platform: template
+    name: Test Grade
+    icon: mdi:slope-uphill
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: -10
+    max_value: 20
+    step: 0.5
+    initial_value: 0
+    optimistic: true
+    restore_value: false
+    on_value:
+      - lambda: id(resistance).set_test_grade(x);
 
 button:
   - platform: template
@@ -43,3 +76,4 @@ button:
       - lambda: |-
           id(resistance).shift(-1);
           id(bike_activity_ms) = millis();
+

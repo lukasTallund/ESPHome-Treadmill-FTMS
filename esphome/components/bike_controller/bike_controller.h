@@ -4,6 +4,7 @@
 #include "esphome/core/component.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/text_sensor/text_sensor.h"
+#include <string>
 
 namespace esphome::bike_controller {
 // ESPHome wrapper: feeds the controller from the cycling sensors and
@@ -19,22 +20,34 @@ class BikeController : public PollingComponent {
   void set_position_sensor(sensor::Sensor *sensor) { position_sensor_ = sensor; }
   void set_gear_sensor(sensor::Sensor *sensor) { gear_sensor_ = sensor; }
   void set_mode_sensor(text_sensor::TextSensor *sensor) { mode_sensor_ = sensor; }
+  // What last changed the resistance (a button, Zwift, a mode change), for
+  // finding unexpected jumps in Home Assistant's history.
+  void set_event_sensor(text_sensor::TextSensor *sensor) { event_sensor_ = sensor; }
 
-  // Commands from buttons, Zwift and the motor package.
-  void shift(int direction) { controller_.shift(direction); update(); }
-  void set_manual(float level) { controller_.set_manual(level); update(); }
-  void set_gear_ratio(float ratio) { controller_.set_gear_ratio(ratio); update(); }
+  // Commands from buttons and the actuator package.
+  void shift(int direction);
+  void set_gear_ratio(float ratio);
   void set_homed(bool homed) { controller_.set_homed(homed); update(); }
-  void target_power(float watts) { controller_.target_power(watts); update(); }
-  void target_resistance(float level) { controller_.target_resistance(level); update(); }
-  void simulation(float grade) { controller_.simulation(grade); update(); }
-  void control_stop() { controller_.control_stop(); update(); }
+
+  // Zwift's commands. Resistance targets are ignored: Manual stays local and
+  // only ERG takes over.
+  void target_power(float watts);
+  void target_resistance(float level);
+  void simulation(float grade);
+  void control_stop();
+
+  // Base mode from Home Assistant: "Manual" or "Simulation". Simulation
+  // follows Zwift's grade, or the test grade without Zwift.
+  void set_base_mode(const std::string &mode);
+  void set_test_grade(float grade);
   float position() const { return controller_.position(); }
   // Read-only state for displays.
   const Controller &controller() const { return controller_; }
 
  private:
+  void event_(const char *format, ...);
   Controller controller_;
+  text_sensor::TextSensor *event_sensor_{nullptr};
   sensor::Sensor *power_{nullptr}, *cadence_{nullptr}, *position_sensor_{nullptr}, *gear_sensor_{nullptr};
   text_sensor::TextSensor *mode_sensor_{nullptr};
   float published_position_{NAN};

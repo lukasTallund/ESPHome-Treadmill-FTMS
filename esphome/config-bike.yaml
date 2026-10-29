@@ -1,34 +1,37 @@
-# Bike: its own ESP32-S3 with a 1.47" display and XIAO (ANT+ heart rate and
-# bicycle power) to a DirCon KICKR BIKE that Zwift can control. The resistance
-# actuator is the servo (packages/bike/servo.yaml) or, once fitted, the
-# stepper (packages/bike/motor.yaml): swap the actuator line below.
+# Bike: its own ESP32-S3 (Waveshare ESP32-S3-Touch-LCD-2) and XIAO (ANT+ heart
+# rate and bicycle power) to a DirCon KICKR BIKE that Zwift can control. The
+# resistance actuator is the servo (packages/bike/servo.yaml) or, once fitted,
+# the stepper (packages/bike/motor.yaml): swap the actuator line below.
 substitutions:
   device_name: bike
   # Sent to the XIAO at runtime. "any" pairs with the first device found and
   # logs its real ID; replace with that ID to ignore other nearby sensors.
   ant_hr_device_id: any
   ant_power_device_id: "22176"  # the pedals
-  # XIAO on the header's TX/RX pins (UART0; the log uses USB instead).
+  # Header pins of the Waveshare ESP32-S3-Touch-LCD-2 (P1: IO2, IO4, IO6,
+  # IO16-18, IO21, IO8, IO7, IO10, IO20, IO19; P2: IO43, IO44, IO47, IO48,
+  # IO15, IO13, IO11, IO12, IO14, IO9). IO19/20 are USB, IO47/48 the touch and
+  # IMU I2C bus.
+  # XIAO on UART0, IO43/IO44 (P2 pins 3/4; the log uses USB instead).
   xiao_rx_pin: GPIO44
   xiao_tx_pin: GPIO43
-  # Servo: signal through a 3.3 -> 5 V level converter; pulses calibrated in
+  # Servo signal on IO4 (P1 pin 2), 3.3 V directly; pulses calibrated in
   # Home Assistant ("Servo Pulse At 0%/100%", restored after boot).
   servo_pin: GPIO4
   # CYCPLUS BC2 shifters (packages/bike/bc2.yaml): left resistance, right turns.
   bc2_left_mac: "E5:D0:81:4A:55:C0"
   bc2_right_mac: "CB:65:F8:A3:4C:07"
-  servo_pulse_min: "1200"
-  servo_pulse_max: "1800"
-  # Stepper: header pins of the Waveshare ESP32-S3-LCD-1.47B (GP0, GP2-GP11,
-  # TX/RX 43/44 are broken out; GP0 and GP3 are strapping pins). StallGuard
-  # threshold and mechanics still to be measured.
+  servo_pulse_min: "500"   # calibrated with the wheel, 2026-10-28
+  servo_pulse_max: "1995"
+  # Stepper (not fitted): free header pins. StallGuard threshold and mechanics
+  # still to be measured.
   # TMC UART: ESP TX through 1 kOhm and ESP RX directly to PDN_UART (pin 4, left row).
   tmc_tx_pin: GPIO10
   tmc_rx_pin: GPIO11
-  motor_step_pin: GPIO5
-  motor_dir_pin: GPIO6
-  motor_enable_pin: GPIO7
-  motor_diag_pin: GPIO8
+  motor_step_pin: GPIO6
+  motor_dir_pin: GPIO7
+  motor_enable_pin: GPIO15
+  motor_diag_pin: GPIO16
   # JoyNano NEMA17, 8 mm lead, rated 1.68 A. Measured cable force ~7 N
   # (stationary); 0.8 A RMS gives ~45-60 N. The module manages ~1.2 A RMS.
   motor_run_current: "0.8"
@@ -56,4 +59,3 @@ packages:
   zwift_control: !include packages/bike/zwift-control.yaml
   standby: !include packages/bike/standby.yaml
   shifters: !include packages/bike/bc2.yaml
-

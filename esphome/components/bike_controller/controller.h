@@ -5,14 +5,25 @@
 
 namespace esphome::bike_controller {
 // Resistance controller core without hardware dependencies. Output is a
-// target actuator position in percent of the calibrated travel; the motor
-// package maps it to steps. All defaults are starting points for
+// target actuator position in percent of the calibrated travel; the actuator
+// package maps it to pulses or steps. All defaults are starting points for
 // commissioning, not calibrated values.
-// Virtual gears: Zwift's 24 virtual-shifting ratios (x10000), so local
-// shifting and Zwift's gears are the same gearbox. On the flat, a gear's
-// position is linear in log(ratio) between gear_low (gear 1) and gear_high
-// (gear 24); with the resistance curve, each gear then adds about the same
-// ratio of power. Simulation adds sim_gain per grade %.
+//
+// Three modes, each with its own state:
+// - Manual: LEVELS resistance levels, evenly spaced over the travel; local
+//   buttons step one level. Used without Zwift.
+// - Simulation: Zwift's grade on top of a gear. The gearbox is Zwift's 24
+//   virtual-shifting ratios (x10000): on the flat a gear's position is linear
+//   in log(ratio) between gear_low (gear 1) and gear_high (gear 24), and each
+//   grade % adds sim_gain. Local buttons shift gears; Zwift's virtual
+//   shifting can set the gear from its ratio instead.
+// - ERG: a PI regulator follows Zwift's power target; local buttons do
+//   nothing, so they cannot fight Zwift.
+// The base mode, Manual or Simulation, is chosen locally (Manual by default).
+// Zwift's power target switches to ERG; when Zwift leaves ERG (it sends
+// simulation parameters instead, or stops) the base mode returns. Zwift's
+// grade is applied only in Simulation.
+constexpr int LEVELS = 24;
 constexpr int GEARS = 24;
 constexpr uint16_t GEAR_RATIOS[GEARS] = {7500, 8700, 9900, 11100, 12300, 13800, 15300, 16800,
                                          18600, 20400, 22200, 24000, 26100, 28200, 30300, 32400,
@@ -37,21 +48,16 @@ enum class Mode : uint8_t { MANUAL, SIMULATION, ERG };
 class Controller {
  public:
   explicit Controller(const Settings &settings = {}) : s_(settings), position_(settings.min_position),
-                                                         manual_(settings.min_position),
                                                          gear_(std::clamp(settings.start_gear, 1, GEARS)) {}
 
-  // The motor stays disabled (NaN output) until its position is known.
+  // The actuator stays disabled (NaN output) until its position is known.
   void set_homed(bool homed) { homed_ = homed; }
   bool enabled() const { return homed_; }
 
-  // Local buttons: one gear up or down. From a fixed position (ERG, a
-  // resistance target, a stop) the shift starts at the nearest gear and
-  // leaves ERG.
+  // Local buttons: one level (Manual) or one gear (Simulation); ignored in ERG.
   void shift(int direction) {
-    if (mode_ == Mode::ERG) enter_manual_(position_);
-    if (fixed_) gear_ = nearest_gear_(position_ - (mode_ == Mode::SIMULATION ? grade_ * s_.sim_gain : 0));
-    fixed_ = false;
-    gear_ = std::clamp(gear_ + direction, 1, GEARS);
+    if (mode_ == Mode::MANUAL) level_ = std::clamp(level_ + direction, 1, LEVELS);
+    else if (mode_ == Mode::SIMULATION) gear_ = std::clamp(gear_ + direction, 1, GEARS);
   }
   // Zwift's virtual shifting: its current gear ratio (e.g. 1.68 = gear 8).
   void set_gear_ratio(float ratio) {
@@ -61,23 +67,35 @@ class Controller {
       if (std::fabs(std::log(GEAR_RATIOS[g - 1] / 10000.0f / ratio)) <
           std::fabs(std::log(GEAR_RATIOS[best - 1] / 10000.0f / ratio))) best = g;
     gear_ = best;
-    fixed_ = false;
   }
-  void set_manual(float level) { enter_manual_(level); }
-  // Flat-road position of a gear (1-24).
+  // Position of a Manual level (1-LEVELS).
+  float level_position(int level) const {
+    return s_.min_position + span_() * (std::clamp(level, 1, LEVELS) - 1) / (LEVELS - 1);
+  }
+  // Flat-road position of a gear (1-GEARS).
   float gear_position(int gear) const {
     gear = std::clamp(gear, 1, GEARS);
     float span = std::log(float(GEAR_RATIOS[GEARS - 1]) / GEAR_RATIOS[0]);
     return s_.gear_low + (s_.gear_high - s_.gear_low) * std::log(float(GEAR_RATIOS[gear - 1]) / GEAR_RATIOS[0]) / span;
   }
 
+  // Manual at the level nearest to a position (%); NaN keeps the current load.
+  void set_manual(float position) { enter_manual_(position); }
+  // The base mode (MANUAL or SIMULATION); takes effect now unless in ERG.
+  void set_base_mode(Mode base) {
+    if (base == Mode::ERG) return;
+    base_ = base;
+    if (mode_ != Mode::ERG) enter_base_();
+  }
+  Mode base_mode() const { return base_; }
+  // Grade for Simulation without Zwift (testing); Zwift's grade overrides it.
+  void set_grade(float grade) { if (std::isfinite(grade)) grade_ = grade; }
+
   // Zwift (FTMS) commands.
   void target_resistance(float level) { enter_manual_(s_.min_position + level / 100.0f * span_()); }
   void simulation(float grade) {
-    if (!std::isfinite(grade)) return;
-    grade_ = grade;
-    if (mode_ != Mode::SIMULATION) fixed_ = false;
-    mode_ = Mode::SIMULATION;
+    set_grade(grade);
+    if (mode_ == Mode::ERG) enter_base_();  // Zwift's ERG toggle went off
   }
   void target_power(float watts) {
     if (!std::isfinite(watts) || watts < 0) return;
@@ -88,8 +106,8 @@ class Controller {
     }
     target_power_ = watts;
   }
-  // Zwift stopped or disconnected: hold the current load under local control.
-  void control_stop() { enter_manual_(position_); }
+  // Zwift stopped or disconnected: back to the base mode.
+  void control_stop() { if (mode_ == Mode::ERG) enter_base_(); }
 
   // Measurements from the power meter; NaN marks a lost source.
   void measurement(float watts, float cadence, uint32_t now) {
@@ -108,7 +126,7 @@ class Controller {
     updated_ = true;
     updated_ms_ = now;
     switch (mode_) {
-      case Mode::MANUAL: position_ = fixed_ ? manual_ : clamp_(gear_position(gear_)); break;
+      case Mode::MANUAL: position_ = clamp_(level_position(level_)); break;
       case Mode::SIMULATION: position_ = clamp_(gear_position(gear_) + grade_ * s_.sim_gain); break;
       case Mode::ERG: regulate_(dt, now); break;
     }
@@ -117,9 +135,10 @@ class Controller {
 
   float position() const { return homed_ ? position_ : NAN; }
   Mode mode() const { return mode_; }
+  int level() const { return level_; }
   int gear() const { return gear_; }
-  // True while a fixed position (resistance target, stop) replaces the gear.
-  bool fixed() const { return fixed_ && mode_ == Mode::MANUAL; }
+  // The step the buttons move in the current mode: level or gear (0 in ERG).
+  int step() const { return mode_ == Mode::MANUAL ? level_ : mode_ == Mode::SIMULATION ? gear_ : 0; }
   float grade() const { return grade_; }
   float target_power() const { return mode_ == Mode::ERG ? target_power_ : NAN; }
   float filtered_power(uint32_t now) const { return fresh_(now) ? power_ : NAN; }
@@ -130,17 +149,17 @@ class Controller {
   float span_() const { return s_.max_position - s_.min_position; }
   float clamp_(float position) const { return std::clamp(position, s_.min_position, s_.max_position); }
   bool fresh_(uint32_t now) const { return measured_ && now - measured_ms_ <= s_.stale_ms; }
-  void enter_manual_(float level) {
+  // Manual continues at about the current load; Simulation keeps its gear.
+  void enter_base_() {
+    holding_ = false;
+    if (base_ == Mode::SIMULATION) mode_ = Mode::SIMULATION;
+    else if (mode_ != Mode::MANUAL) enter_manual_(position_);
+  }
+  void enter_manual_(float position) {
     mode_ = Mode::MANUAL;
     holding_ = false;
-    fixed_ = true;
-    manual_ = clamp_(std::isfinite(level) ? level : position_);
-  }
-  int nearest_gear_(float flat_position) const {
-    int best = 1;
-    for (int g = 2; g <= GEARS; ++g)
-      if (std::fabs(gear_position(g) - flat_position) < std::fabs(gear_position(best) - flat_position)) best = g;
-    return best;
+    if (!std::isfinite(position)) position = position_;
+    level_ = 1 + static_cast<int>(std::lround((clamp_(position) - s_.min_position) / span_() * (LEVELS - 1)));
   }
   void regulate_(float dt, uint32_t now) {
     // No feedback or no pedalling: hold position and freeze the integrator.
@@ -158,11 +177,11 @@ class Controller {
   }
 
   Settings s_;
-  Mode mode_{Mode::MANUAL};
-  float position_, manual_, grade_{0}, target_power_{0}, integral_{0};
+  Mode mode_{Mode::MANUAL}, base_{Mode::MANUAL};
+  float position_, grade_{0}, target_power_{0}, integral_{0};
   float power_{0}, cadence_{NAN};
-  int gear_;
+  int level_{1}, gear_;
   uint32_t measured_ms_{0}, updated_ms_{0};
-  bool homed_{false}, measured_{false}, updated_{false}, holding_{false}, fixed_{false};
+  bool homed_{false}, measured_{false}, updated_{false}, holding_{false};
 };
 }  // namespace esphome::bike_controller
