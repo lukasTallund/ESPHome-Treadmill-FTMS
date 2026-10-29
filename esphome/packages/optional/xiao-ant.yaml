@@ -69,10 +69,12 @@ sensor:
               id(display_nextion).send_command_printf("p0.pic=7;t0.txt=\"-\";t0.bco=14792");
             return;
           }
+          // Same boundaries as the BLE strap (60-sensors.yaml): 50-90 % of the
+          // heart-rate range above hr_zone_base (Karvonen or % of maximum).
           int zone = 0;
-          const float boundaries[] = {
-              id(hr_zone1_min).state, id(hr_zone2_min).state, id(hr_zone3_min).state,
-              id(hr_zone4_min).state, id(hr_zone5_min).state};
+          float base = id(hr_zone_base), span = id(max_heart_rate) - base;
+          const float boundaries[] = {base + span * 0.5f, base + span * 0.6f, base + span * 0.7f,
+                                      base + span * 0.8f, base + span * 0.9f};
           while (zone < 5 && x >= boundaries[zone]) ++zone;
           id(current_zone) = zone;
           if (id(current_page) == 1) {

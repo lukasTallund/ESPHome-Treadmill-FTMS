@@ -1,4 +1,4 @@
-# Treadmill: the base configuration (config.yaml) plus DirCon (Zwift over
+# Treadmill: the base configuration (treadmill.yaml) plus DirCon (Zwift over
 # Wi-Fi, KICKR RUN) and the treadmill's XIAO nRF52840: heart rate from the
 # HRM-Pro and standard SDM cadence over ANT+, and the ANT+ footpod to the
 # watch. A BLE strap (e.g. a Polar H10) is used when no ANT+ strap is present.
@@ -16,7 +16,7 @@ substitutions:
   ble_hr_blacklist: "HRM-Pro"
 
 packages:
-  base: !include config.yaml
+  base: !include treadmill.yaml
   dircon: !include packages/optional/dircon.yaml
   xiao_uart: !include packages/optional/xiao-uart.yaml
   xiao_ant: !include packages/optional/xiao-ant.yaml

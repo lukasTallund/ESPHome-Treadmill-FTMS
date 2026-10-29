@@ -14,3 +14,10 @@ __pycache__/
 # XIAO local ANT keys and build output
 firmware/xiao-ant/config/ant_private.h
 firmware/xiao-ant/build/
+# OpenClaw / assistant workspace files (never part of the project)
+/AGENTS.md
+/SOUL.md
+/USER.md
+/IDENTITY.md
+/memory/
+/.openclaw-cli-images/

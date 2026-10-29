@@ -1,6 +1,6 @@
 # Treadmill and bike builds: DirCon and XIAO ANT
 
-This fork adds two separately flashed devices on top of the original treadmill project. `esphome/config.yaml` stays the original BLE treadmill configuration; the fork's additions live in new packages and components.
+This fork adds two separately flashed devices on top of the original treadmill project. `esphome/treadmill.yaml` (with `packages/00-core.yaml`) stays the original treadmill configuration; the fork's additions live in new packages and components. Since the merge of upstream 1.0.0-beta.6 the builds need ESPHome 2026.10 or newer (the vendored Nextion component), and the treadmill's first flash after that merge goes over USB (new partition layout for the workout archive).
 
 | Build | Board | What it adds |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ DirCon (`components/dircon`) advertises `_wahoo-fitness-tnp._tcp` via mDNS and s
 
 The network-only profile (`kickr_run.h`) follows [NordicFTMS's KICKR RUN implementation](https://github.com/mikepugh/NordicFTMS/blob/main/app/src/main/java/com/nordicftms/app/DirconServer.java): Device Information, Wahoo `EE01`/`EE0E`/`EE06`, FTMS, RSC and Heart Rate. Telemetry reuses the existing BLE characteristic values; RSC carries treadmill speed, distance and the ANT+ running cadence. Verified in Android Zwift: discovery, speed, heart rate, controllable pairing and physical incline.
 
-FTMS target inclination, FTMS simulation grade and Wahoo slope/normalized grade go through the existing grade handler, so `Zwift Auto Incline` and the intensity setting apply. The grade is mapped between the measured deck grade at level 0 and at the maximum level ("Treadmill Real Grade At Minimum/Maximum"; measured 0.7° and 4.6°, i.e. 1.2 % and 8.0 %), over the confirmed hardware range of 20 levels.
+FTMS target inclination, FTMS simulation grade and Wahoo slope/normalized grade go through the existing grade handler, so `Zwift Auto Incline` and the intensity setting apply. The grade is mapped between the measured deck grade at level 0 and at the maximum level ("Treadmill Real Grade At Zero/Maximum", upstream's settings; measured 0.7° and 4.6°, i.e. 1.2 % and 8.0 %, the fork's defaults), over the confirmed hardware range of 20 levels.
 
 BLE server clients have priority: network control writes are rejected while a BLE client is connected. Among network clients, the first successful control writer owns control until its connection closes; losing the connection does not change the treadmill's speed.
 
@@ -93,11 +93,11 @@ XIAO -> ESP32: [ANT frames=42 stale_events=0 event=0 broadcast_failures=0 roles=
 
 To keep upstream merges small, the original files only have:
 
-- `config.yaml`: the speed/incline limits package (`05-limits.yaml`).
-- `40-intervals.yaml`: the ANT+ running cadence in the RSC measurement (`#ifdef USE_XIAO_ANT`).
+- `00-core.yaml`: the speed/incline limits package (`05-limits.yaml`).
+- `40-intervals.yaml`: the ANT+ running cadence in the RSC measurement (`#ifdef USE_XIAO_ANT`), and a quirk that sends one `[SETINC:000]` on every stop and after boot: no bytes reach our RX yet, so upstream's return to level 0 (which follows the board's echo or `[ZT]` position) would otherwise count as arrived without sending anything. Remove it once RX works.
 - `95-nextion.yaml`: the Bluetooth settings page for the ANT+/BLE heart-rate source (`#ifdef USE_XIAO_ANT`).
-- `70-ble-ftms.yaml`, `90-controls.yaml`: the measured-grade incline mapping and the configurable limits.
+- `70-ble-ftms.yaml`, `90-controls.yaml`: the configurable limits, 20 incline levels instead of 15, and the measured grades as defaults.
 - The local `esp32_ble_server` component: a transport write method for DirCon and BLE server client counting that ignores outgoing (client) connections.
-- The fork's treadmill features from before this work (keypad, incline reset fixes, pin map, adjustable heart-rate zones, translated comments).
+- The fork's treadmill features from before this work (the original button matrix with repeat on hold, pin map, translated comments). Heart-rate zones and the incline mapping now come from upstream.
 
 ANT SDKs, keys (`firmware/xiao-ant/config/ant_private.h`), `secrets.yaml` and build output are not committed.
