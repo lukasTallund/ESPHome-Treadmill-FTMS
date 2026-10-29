@@ -15,6 +15,13 @@ class Bc2Decoder {
  public:
   enum Event : uint8_t { NONE = 0, CLICK = 1, LONG = 2 };
   static constexpr size_t FRAME = 14;
+  // More state changes than this between two frames (about half a second)
+  // cannot be presses: the unit restarted its counters, e.g. after it slept
+  // and reconnected. The counters resynchronise without events.
+  static constexpr uint8_t MAX_CHANGES = 16;
+
+  // Call on every (re)connection: the unit's counters start over.
+  void reset() { *this = Bc2Decoder(); }
 
   // Returns false for a frame that is not a valid BC2 button frame.
   bool decode(const uint8_t *data, size_t size) {
@@ -41,7 +48,7 @@ class Bc2Decoder {
   void button_(int b, uint8_t state, uint8_t count) {
     uint8_t changes = static_cast<uint8_t>(count - count_[b]);
     count_[b] = count;
-    if (!seen_ || changes == 0) {
+    if (!seen_ || changes == 0 || changes > MAX_CHANGES) {
       state_[b] = state;
       return;
     }

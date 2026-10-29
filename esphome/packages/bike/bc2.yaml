@@ -1,10 +1,18 @@
 # Two CYCPLUS BC2 shifters over BLE (packages/bike: the bike board has no BLE
-# server, so both connections are free). Left unit: gear down/up, the same 24
-# gears locally and in Zwift; while Zwift runs virtual shifting through the
-# controller, the shifts go to Zwift and its gear comes back (on_ride_gear). Right unit: turns at intersections in
-# Zwift through a Zwift Ride controller, a second DirCon device (pair it under
-# Controls): - left, + right (each followed by A, which Zwift asks for to
-# take the turn), hold + A alone (straight on), hold - U-turn.
+# server, so both connections are free). Left unit: down/up, a level in
+# Manual or a gear in Simulation (nothing in ERG). Right unit: turns at
+# intersections in Zwift through a Zwift Ride controller, a second DirCon
+# device (pair it under Controls): - left, + right (each followed by A, which
+# Zwift asks for to take the turn), hold + A alone (straight on), hold -
+# U-turn. Zwift's own virtual shifting is not used yet.
+
+# Decoders outside the lambdas, so a reconnection can reset them: a unit that
+# slept starts its counters over.
+globals:
+  - id: bc2_left_decoder
+    type: esphome::bike_controller::Bc2Decoder
+  - id: bc2_right_decoder
+    type: esphome::bike_controller::Bc2Decoder
 esp32_ble_tracker:
   scan_parameters:
     continuous: true  # finds the units again after they sleep
@@ -13,20 +21,19 @@ ble_client:
   - id: bc2_left
     mac_address: ${bc2_left_mac}
     auto_connect: true
+    on_connect:
+      - lambda: id(bc2_left_decoder).reset();
   - id: bc2_right
     mac_address: ${bc2_right_mac}
     auto_connect: true
+    on_connect:
+      - lambda: id(bc2_right_decoder).reset();
 
 dircon:
   - id: dircon_ride
     profile: zwift_ride
     name: KICKR BIKE PRO
     port: 36868
-    on_ride_gear:
-      then:
-        - lambda: |-
-            id(resistance).set_gear_ratio(ratio);
-            id(bike_activity_ms) = millis();
 
 sensor:
   - platform: ble_client
@@ -45,17 +52,12 @@ sensor:
     filters:
       - delta: 1
     lambda: |-
-      static esphome::bike_controller::Bc2Decoder decoder;
+      auto &decoder = id(bc2_left_decoder);
       if (!decoder.decode(x.data(), x.size())) return NAN;
       int steps = decoder.clicks(0) - decoder.clicks(1);
       if (steps != 0) {
-        using Ride = treadmill::dircon::ZwiftRideController;
-        bool zwift = id(dircon_ride).ride_shifting();
-        ESP_LOGI("bc2", "Left shifter: %+d%s", steps, zwift ? " (Zwift)" : "");
-        for (int i = 0; i < abs(steps); ++i) {
-          if (zwift) id(dircon_ride).ride_press(steps > 0 ? Ride::SHIFT_UP_RIGHT : Ride::SHIFT_UP_LEFT);
-          else id(resistance).shift(steps > 0 ? +1 : -1);
-        }
+        ESP_LOGI("bc2", "Left shifter: %+d", steps);
+        for (int i = 0; i < abs(steps); ++i) id(resistance).shift(steps > 0 ? +1 : -1);
       }
       if (steps != 0 || decoder.long_press(0) || decoder.long_press(1)) id(bike_activity_ms) = millis();
       return decoder.battery();
@@ -76,7 +78,7 @@ sensor:
       - delta: 1
     lambda: |-
       using Ride = treadmill::dircon::ZwiftRideController;
-      static esphome::bike_controller::Bc2Decoder decoder;
+      auto &decoder = id(bc2_right_decoder);
       if (!decoder.decode(x.data(), x.size())) return NAN;
       uint32_t button = 0;
       const char *name = "";

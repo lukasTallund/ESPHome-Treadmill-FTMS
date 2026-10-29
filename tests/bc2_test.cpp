@@ -50,6 +50,18 @@ int main() {
   w.decode(f.data(), f.size());
   f = frame(3, 0, 0x01, 0);
   assert(w.decode(f.data(), f.size()) && w.clicks(0) == 1);
+  // The unit reconnects with fresh counters: no burst of clicks, then normal.
+  Bc2Decoder r;
+  f = frame(3, 3, 0x80, 0x60);
+  r.decode(f.data(), f.size());
+  f = frame(1, 3, 1, 0);  // counters restarted at 0: -0x60 would be 160 changes
+  assert(r.decode(f.data(), f.size()) && r.clicks(0) == 0 && r.clicks(1) == 0);
+  f = frame(3, 3, 2, 0);
+  assert(r.decode(f.data(), f.size()) && r.clicks(0) == 1 && r.clicks(1) == 0);
+  // reset() forgets the old counters.
+  r.reset();
+  f = frame(3, 1, 7, 9);
+  assert(r.decode(f.data(), f.size()) && r.clicks(0) == 0 && r.clicks(1) == 0);
   // Rejected: bad checksum, wrong length.
   f = frame(3, 3, 21, 8);
   f[13] ^= 1;
