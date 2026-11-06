@@ -1,5 +1,6 @@
 #include "bike_controller.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include <cstdarg>
 #include <cstdio>
@@ -9,6 +10,10 @@ static const char *const TAG = "bike_controller";
 static const char *const MODES[] = {"Manual", "Simulation", "ERG"};
 
 void BikeController::setup() {
+  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model"));
+  ErgModel model;
+  if (erg_model_pref_.load(&model) && controller_.set_erg_model(model)) ESP_LOGI(TAG, "ERG model restored");
+  saved_model_version_ = logged_model_version_ = controller_.erg_model_version();
   if (power_ != nullptr)
     power_->add_on_state_callback([this](float watts) {
       controller_.measurement(watts, cadence_ != nullptr ? cadence_->state : NAN, millis());
@@ -28,6 +33,29 @@ void BikeController::update() {
   published_mode_ = mode;
   if (gear_sensor_ != nullptr && controller_.step() != published_gear_) gear_sensor_->publish_state(controller_.step());
   published_gear_ = controller_.step();
+  // Every ERG model correction, so a ride's log shows what the brake did.
+  if (controller_.erg_model_version() != logged_model_version_) {
+    logged_model_version_ = controller_.erg_model_version();
+    const auto &c = controller_.last_correction();
+    ESP_LOGI(TAG, "ERG learned at %.1f %%: %.0f W at %.0f rpm, model %.0f -> %.0f W", c.position, c.watts, c.cadence,
+             c.before, c.after);
+  }
+  if (controller_.erg_model_version() != saved_model_version_ &&
+      (mode != static_cast<int>(Mode::ERG) || millis() - saved_model_ms_ >= 60000)) save_erg_model_();
+}
+void BikeController::save_erg_model_() {
+  erg_model_pref_.save(&controller_.erg_model());
+  saved_model_version_ = controller_.erg_model_version();
+  saved_model_ms_ = millis();
+  const auto &model = controller_.erg_model();
+  ESP_LOGD(TAG, "ERG model saved: %.0f W at 0 %%, %.0f W at 50 %%, %.0f W at 100 %% (80 rpm)", std::exp(model.front()),
+           std::exp(model[ERG_POINTS / 2]), std::exp(model.back()));
+}
+void BikeController::reset_erg_model() {
+  controller_.reset_erg_model();
+  logged_model_version_ = controller_.erg_model_version();
+  save_erg_model_();
+  event_("ERG model reset");
 }
 void BikeController::event_(const char *format, ...) {
   char text[96];
@@ -53,6 +81,8 @@ void BikeController::target_power(float watts) {
   controller_.target_power(watts);
   update();
   if (entering) event_("Zwift ERG on, %.0f W", watts);
+  else if (watts != logged_target_) ESP_LOGI(TAG, "ERG target %.0f W", watts);
+  logged_target_ = watts;
 }
 void BikeController::target_resistance(float level) { ESP_LOGD(TAG, "Ignored Zwift resistance target %.1f", level); }
 void BikeController::simulation(float grade) {

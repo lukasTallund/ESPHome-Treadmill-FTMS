@@ -2,9 +2,9 @@
 # ESP32-S3-Touch-LCD-2 (schematic ESP32-S3-Touch-LCD-2-SchDoc): LCD SPI on
 # GPIO38/39 (shared with the TF slot, CS GPIO41), CS GPIO45, DC GPIO42, no
 # reset; backlight GPIO1 through a transistor; touch and the QMI8658 IMU on
-# I2C GPIO48/47, touch interrupt GPIO46; battery ADC GPIO5. Holding the
-# screen for half a second switches between the Ride and Debug views; short
-# touches are ignored, because interference on the bike produced phantom taps.
+# I2C GPIO48/47, touch interrupt GPIO46; battery ADC GPIO5. Touch is not
+# used: sweat on the glass switched views by itself. The view is chosen in
+# Home Assistant ("Display View").
 psram:
   mode: octal
   speed: 80MHz
@@ -13,36 +13,6 @@ spi:
   - id: display_spi
     clk_pin: GPIO39
     mosi_pin: GPIO38
-
-i2c:
-  - id: touch_i2c
-    sda: GPIO48
-    scl: GPIO47
-
-touchscreen:
-  - platform: cst816
-    id: bike_touch
-    i2c_id: touch_i2c
-    interrupt_pin:
-      number: GPIO46
-      ignore_strapping_warning: true  # a strapping pin, but the board's touch interrupt
-    display: bike_display
-    on_touch:
-      - lambda: id(touch_started_ms) = millis();
-    on_release:
-      - if:
-          condition:
-            lambda: return millis() - id(touch_started_ms) >= 500;
-          then:
-            - select.next:
-                id: display_view
-                cycle: true
-            - lambda: id(bike_activity_ms) = millis();
-
-globals:
-  - id: touch_started_ms
-    type: uint32_t
-    initial_value: '0' 
 
 output:
   - platform: ledc
@@ -102,7 +72,8 @@ select:
 sensor:
   - platform: wifi_signal
     id: bike_wifi_signal
-    internal: true
+    name: WiFi Signal
+    entity_category: diagnostic
     update_interval: 10s
 
 display:

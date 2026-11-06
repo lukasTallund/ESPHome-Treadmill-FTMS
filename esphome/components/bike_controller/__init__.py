@@ -11,7 +11,8 @@ Settings = ns.struct("Settings")
 # Commissioning defaults; see controller.h. Positions are % of calibrated travel.
 FLOAT_SETTINGS = {
     "min_position": 0.0, "max_position": 100.0, "gear_low": 0.0, "gear_high": 75.0, "sim_gain": 4.0,
-    "erg_kp": 0.1, "erg_ki": 0.1, "erg_rate": 10.0, "erg_min_cadence": 30.0,
+    "erg_model_low": 20.0, "erg_model_high": 400.0, "erg_learn": 0.6, "erg_settle": 4.0, "erg_deadband": 0.04,
+    "erg_rate": 30.0, "erg_min_cadence": 30.0,
 }
 
 
@@ -44,7 +45,8 @@ async def to_code(config):
     values["power_filter_s"] = config["power_filter"].total_milliseconds / 1000.0
     values["stale_ms"] = config["stale_timeout"].total_milliseconds
     order = ("min_position", "max_position", "gear_low", "gear_high", "sim_gain", "start_gear",
-             "erg_kp", "erg_ki", "erg_rate", "erg_min_cadence", "power_filter_s", "stale_ms")
+             "erg_model_low", "erg_model_high", "erg_learn", "erg_settle", "erg_deadband", "erg_rate",
+             "erg_min_cadence", "power_filter_s", "stale_ms")
     settings = cg.StructInitializer(Settings, *[(key, values[key]) for key in order])
     var = cg.new_Pvariable(config[CONF_ID], settings)
     await cg.register_component(var, config)

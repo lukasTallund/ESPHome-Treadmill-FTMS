@@ -34,4 +34,19 @@ wifi:
 
 captive_portal:
 
+# Reboots, Wi-Fi quality and why the board last restarted, in Home
+# Assistant's history: for telling data dropouts in Zwift apart.
+debug:
+  update_interval: 60s
+
+text_sensor:
+  - platform: debug
+    reset_reason:
+      name: Reset Reason
+
+sensor:
+  - platform: uptime
+    name: Uptime
+    update_interval: 60s
+
 mdns:

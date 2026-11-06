@@ -77,34 +77,112 @@ static void simulation_tests() {
   assert(c.mode() == Mode::SIMULATION && c.gear() == 10 && c.grade() == 1);
 }
 
-// Simple bike: power proportional to position and cadence.
-static float plant(float position, float cadence) { return position * cadence * 0.05f; }
+// A magnetic brake that is nearly free at the slack end and steep around
+// two thirds of the travel (about 10 W at 40 % and 200 W at 65 % at 80 rpm),
+// with power growing with cadence squared.
+static float brake(float position, float cadence) {
+  return (cadence / 80) * (cadence / 80) * (5 + 600 / (1 + std::exp(-(position - 70) / 7)));
+}
+
+// A ride: the controller every 250 ms, the power meter at 1 Hz reporting the
+// power of 1.5 s ago (pedal averaging) with a little noise.
+struct Ride {
+  Controller &c;
+  uint32_t now{0};
+  float cadence{85};
+  float surge{1};  // the rider's extra power while spinning the flywheel up
+  float history[8]{};
+  float run(uint32_t ms) {
+    for (uint32_t end = now + ms; now < end; now += 250) {
+      for (int i = 7; i > 0; --i) history[i] = history[i - 1];
+      history[0] = brake(c.position(), cadence) * surge;
+      if (now % 1000 == 0) c.measurement(history[6] * (1 + 0.02f * std::sin(now * 0.0013f)), cadence, now);
+      c.update(now);
+    }
+    return history[0];
+  }
+};
 
 static void erg_tests() {
   Controller c;
   c.set_homed(true);
-  c.set_manual(20);
-  uint32_t now = 0;
-  c.update(now);
-  c.target_power(200);
-  assert(c.mode() == Mode::ERG && c.target_power() == 200);
-  float peak = 0, previous = c.position();
-  for (; now <= 60000; now += 250) {
-    if (now % 1000 == 0) c.measurement(plant(c.position(), 90), 90, now); // Power meter at 1 Hz.
-    float position = c.update(now);
-    assert(std::fabs(position - previous) <= 10 * 0.25f + 1e-4f); // Rate limited.
-    previous = position;
-    peak = std::max(peak, plant(position, 90));
-    if (now == 15000) assert(near(plant(position, 90), 200, 10)); // Settles within seconds.
+  c.set_manual(30);
+  Ride ride{c};
+  ride.run(5000);
+  c.target_power(135);
+  assert(c.mode() == Mode::ERG && c.target_power() == 135);
+  // Settles from the untrained starting model, then stays without hunting.
+  ride.run(30000);
+  float low = 1e9, high = 0, start = c.position(), moved = 0;
+  for (int i = 0; i < 60; ++i) {
+    float watts = ride.run(1000);
+    low = std::min(low, watts);
+    high = std::max(high, watts);
+    moved = std::max(moved, std::fabs(c.position() - start));
   }
-  float settled = plant(c.position(), 90);
-  assert(near(settled, 200, 5));
-  assert(peak < 240); // No large overshoot.
+  assert(low > 135 * 0.9f && high < 135 * 1.1f && moved < 2);
+
+  // A step up settles within seconds; the model reaches the new region.
+  c.target_power(250);
+  ride.run(20000);
+  assert(near(ride.run(1000), 250, 250 * 0.08f));
+  // Back down: the model has seen this part, so it lands close at once and
+  // corrects within a few settling steps.
+  c.target_power(135);
+  assert(near(ride.run(2000), 135, 135 * 0.3f));
+  ride.run(8000);
+  assert(near(ride.run(1000), 135, 135 * 0.1f));
+
+  // Slower pedalling at the same target: the actuator follows the cadence
+  // right away instead of waiting for the power to fall.
+  float before = c.position();
+  ride.cadence = 70;
+  ride.run(1000);
+  assert(c.position() > before + 2);
+  ride.run(8000);
+  assert(near(ride.run(1000), 135, 135 * 0.1f));
+  ride.cadence = 85;
+  ride.run(15000);
+
+  // An interval starts: the rider spins up hard for a few seconds, the
+  // pedals show the flywheel's share too. That is not the brake, so the
+  // model keeps it and the resistance does not dive afterwards.
+  c.target_power(250);
+  ride.run(15000);
+  float model_before = c.model_power(66, 80);
+  float lowest = 1e9;
+  for (int i = 0; i < 10; ++i) {
+    ride.cadence = 85 + 2.5f * i;
+    ride.surge = 1.4f;
+    ride.run(1000);
+  }
+  ride.surge = 1;
+  for (int i = 0; i < 20; ++i) {
+    ride.cadence = std::max(90.0f, ride.cadence - 2);
+    lowest = std::min(lowest, ride.run(1000));
+  }
+  assert(lowest > 250 * 0.85f && c.model_power(66, 80) > model_before * 0.85f);
+  ride.cadence = 85;
+  c.target_power(135);
+  ride.run(20000);
+
+  // The learned model is rising and can be stored and restored.
+  ErgModel model = c.erg_model();
+  for (int i = 1; i < ERG_POINTS; ++i) assert(model[i] > model[i - 1]);
+  assert(near(c.model_power(65, 80), brake(65, 80), brake(65, 80) * 0.25f));
+  Controller fresh;
+  assert(fresh.set_erg_model(model) && fresh.erg_model() == model);
+  ErgModel broken = model;
+  broken[4] = broken[3] - 1;
+  assert(!fresh.set_erg_model(broken) && fresh.erg_model() == model);
+  broken[4] = NAN;
+  assert(!fresh.set_erg_model(broken));
 
   // Cadence drop: the regulator holds instead of pulling the cable harder.
+  uint32_t now = ride.now;
   float held = c.position();
   for (int i = 0; i < 20; ++i, now += 250) {
-    c.measurement(plant(c.position(), 20), 20, now);
+    c.measurement(brake(c.position(), 20), 20, now);
     assert(c.update(now) == held && c.erg_holding());
   }
   // Stale power (no samples for > 3 s) also holds.
@@ -113,26 +191,21 @@ static void erg_tests() {
   assert(c.erg_holding() && std::isnan(c.filtered_power(now)));
   c.measurement(NAN, NAN, now); // Source lost.
   assert(c.update(now) == held);
+  ride.now = now;
 
-  // Unreachable target saturates at max travel without integrator windup:
-  // a reachable target afterwards recovers within a few seconds.
+  // An unreachable target saturates at full travel; what it learns there is
+  // the real power, so a reachable target afterwards is found again quickly.
   c.target_power(1000);
-  for (int i = 0; i < 240; ++i, now += 250) {
-    c.measurement(plant(c.position(), 60), 60, now);
-    c.update(now);
-  }
+  ride.run(30000);
   assert(c.position() == 100);
   c.target_power(150);
-  for (int i = 0; i < 40; ++i, now += 250) {
-    c.measurement(plant(c.position(), 60), 60, now);
-    c.update(now);
-  }
-  assert(c.position() < 100 && plant(c.position(), 60) < 300);
+  ride.run(10000);
+  assert(near(ride.run(1000), 150, 150 * 0.1f));
 
   // Local shifts do nothing in ERG: Zwift owns the target.
-  float at_shift = c.update(now);
+  float at_shift = c.update(ride.now);
   c.shift(-1);
-  assert(c.mode() == Mode::ERG && c.target_power() == 150 && c.step() == 0 && c.update(now) == at_shift);
+  assert(c.mode() == Mode::ERG && c.target_power() == 150 && c.step() == 0 && c.update(ride.now) == at_shift);
   c.control_stop();  // Zwift stopped: back to the base mode, Manual
   assert(c.mode() == Mode::MANUAL && std::isnan(c.target_power()));
   c.control_stop();  // a stop outside ERG changes nothing

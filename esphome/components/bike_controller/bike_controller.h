@@ -2,6 +2,7 @@
 #include "controller.h"
 #include "bc2.h"
 #include "esphome/core/component.h"
+#include "esphome/core/preferences.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include <string>
@@ -40,13 +41,22 @@ class BikeController : public PollingComponent {
   // follows Zwift's grade, or the test grade without Zwift.
   void set_base_mode(const std::string &mode);
   void set_test_grade(float grade);
+  // Forgets what ERG learned about the brake (e.g. after recalibrating the
+  // actuator), back to the configured starting model.
+  void reset_erg_model();
   float position() const { return controller_.position(); }
   // Read-only state for displays.
   const Controller &controller() const { return controller_; }
 
  private:
   void event_(const char *format, ...);
+  void save_erg_model_();
   Controller controller_;
+  // The learned ERG model survives reboots; saved when ERG ends and at most
+  // once a minute while it learns.
+  ESPPreferenceObject erg_model_pref_;
+  uint32_t saved_model_version_{0}, saved_model_ms_{0}, logged_model_version_{0};
+  float logged_target_{NAN};
   text_sensor::TextSensor *event_sensor_{nullptr};
   sensor::Sensor *power_{nullptr}, *cadence_{nullptr}, *position_sensor_{nullptr}, *gear_sensor_{nullptr};
   text_sensor::TextSensor *mode_sensor_{nullptr};

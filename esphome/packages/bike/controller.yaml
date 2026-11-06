@@ -76,4 +76,12 @@ button:
       - lambda: |-
           id(resistance).shift(-1);
           id(bike_activity_ms) = millis();
+  # ERG learns how much power each actuator position gives and keeps it
+  # between rides; reset after moving or recalibrating the actuator.
+  - platform: template
+    name: Reset ERG Model
+    icon: mdi:restore
+    entity_category: config
+    on_press:
+      - lambda: id(resistance).reset_erg_model();
 

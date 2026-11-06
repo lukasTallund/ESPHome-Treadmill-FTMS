@@ -95,13 +95,15 @@ switch:
   # The DS3245SG holds its position without pulses, and the cable cannot back
   # drive it: stopping the pulses once the servo is still silences its
   # holding buzz. Pulses resume with the next change.
+  # Off after every boot for now: ruling it out as the cause of resistance
+  # vanishing at high levels (2026-11-05). Can be switched on for a ride.
   - platform: template
     id: servo_release_idle
     name: Servo Release When Still
     icon: mdi:volume-off
     entity_category: config
     optimistic: true
-    restore_mode: RESTORE_DEFAULT_ON
+    restore_mode: ALWAYS_OFF
   # On: the controller output drives the servo (a servo needs no homing).
   # Off: no pulses; many digital servos then hold or relax, so check yours.
   - platform: template
