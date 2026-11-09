@@ -1,7 +1,12 @@
-# Bike: its own ESP32-S3 (Waveshare ESP32-S3-Touch-LCD-2) and XIAO (ANT+ heart
-# rate and bicycle power) to a DirCon KICKR BIKE that Zwift can control. The
-# resistance actuator is the servo (packages/bike/servo.yaml) or, once fitted,
-# the stepper (packages/bike/motor.yaml): swap the actuator line below.
+# Bike: its own ESP32-S3 and XIAO (ANT+ heart rate and bicycle power) to a
+# DirCon KICKR BIKE that Zwift can control. The resistance actuator is the
+# servo (packages/bike/servo.yaml) or, once fitted, the stepper
+# (packages/bike/motor.yaml): swap the actuator line below.
+# Board: the Waveshare ESP32-S3-Touch-LCD-2 got about -84 dBm next to the AP
+# (a DevKitC-1 beside it -60): its chip antenna sits on the display's metal
+# back. Until that is solved the old ESP32-S3-LCD-1.47B (broken screen) runs
+# headless with the same servo and XIAO pins; the display line is commented
+# out below.
 substitutions:
   device_name: bike
   # Sent to the XIAO at runtime. "any" pairs with the first device found and
@@ -55,7 +60,7 @@ packages:
   controller: !include packages/bike/controller.yaml
   actuator: !include packages/bike/servo.yaml
   # actuator: !include packages/bike/motor.yaml
-  display: !include packages/bike/display.yaml
+  # display: !include packages/bike/display.yaml  # ESP32-S3-Touch-LCD-2 only
   zwift_control: !include packages/bike/zwift-control.yaml
   standby: !include packages/bike/standby.yaml
   shifters: !include packages/bike/bc2.yaml

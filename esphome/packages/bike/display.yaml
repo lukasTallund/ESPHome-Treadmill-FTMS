@@ -69,12 +69,16 @@ select:
     optimistic: true
     restore_value: true
 
-sensor:
-  - platform: wifi_signal
-    id: bike_wifi_signal
-    name: WiFi Signal
-    entity_category: diagnostic
-    update_interval: 10s
+# The backlight follows standby (packages/bike/standby.yaml).
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          static int lit = -1;
+          if (lit == !id(bike_standby)) return;
+          lit = !id(bike_standby);
+          auto call = lit ? id(display_backlight).turn_on() : id(display_backlight).turn_off();
+          call.perform();
 
 display:
   - platform: mipi_spi

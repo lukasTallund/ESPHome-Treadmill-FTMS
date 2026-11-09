@@ -48,5 +48,10 @@ sensor:
   - platform: uptime
     name: Uptime
     update_interval: 60s
+  - platform: wifi_signal
+    id: bike_wifi_signal
+    name: WiFi Signal
+    entity_category: diagnostic
+    update_interval: 10s
 
 mdns:

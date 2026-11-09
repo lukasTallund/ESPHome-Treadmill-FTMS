@@ -1,8 +1,9 @@
 # Standby like a smart trainer: always powered, asleep when unused. After
 # "Standby After" minutes without pedalling (ANT+ power or cadence), a Zwift
-# connection, resistance changes or calibration, the display backlight goes
-# off and the servo gets no pulses. The first pedal stroke wakes it: the
-# pedals start broadcasting and the XIAO hears them within a second.
+# connection, resistance changes or calibration, the servo gets no pulses and
+# the display, if fitted, turns its backlight off. The first pedal stroke
+# wakes it: the pedals start broadcasting and the XIAO hears them within a
+# second.
 number:
   - platform: template
     id: standby_after
@@ -50,5 +51,3 @@ interval:
           id(bike_standby) = standby;
           id(bike_state).publish_state(standby ? "Standby" : "Active");
           ESP_LOGI("standby", "%s", standby ? "Standby: display off, servo idle" : "Active");
-          auto call = standby ? id(display_backlight).turn_off() : id(display_backlight).turn_on();
-          call.perform();
