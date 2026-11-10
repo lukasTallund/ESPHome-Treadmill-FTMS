@@ -10,7 +10,7 @@ static const char *const TAG = "bike_controller";
 static const char *const MODES[] = {"Manual", "Simulation", "ERG"};
 
 void BikeController::setup() {
-  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model"));
+  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model_v2"));
   ErgModel model;
   if (erg_model_pref_.load(&model) && controller_.set_erg_model(model)) ESP_LOGI(TAG, "ERG model restored");
   saved_model_version_ = logged_model_version_ = controller_.erg_model_version();
@@ -40,16 +40,17 @@ void BikeController::update() {
     ESP_LOGI(TAG, "ERG learned at %.1f %%: %.0f W at %.0f rpm, model %.0f -> %.0f W", c.position, c.watts, c.cadence,
              c.before, c.after);
   }
-  if (controller_.erg_model_version() != saved_model_version_ &&
-      (mode != static_cast<int>(Mode::ERG) || millis() - saved_model_ms_ >= 60000)) save_erg_model_();
+  // Learning happens in every mode now: save at most once a minute.
+  if (controller_.erg_model_version() != saved_model_version_ && millis() - saved_model_ms_ >= 60000)
+    save_erg_model_();
 }
 void BikeController::save_erg_model_() {
   erg_model_pref_.save(&controller_.erg_model());
   saved_model_version_ = controller_.erg_model_version();
   saved_model_ms_ = millis();
   const auto &model = controller_.erg_model();
-  ESP_LOGD(TAG, "ERG model saved: %.0f W at 0 %%, %.0f W at 50 %%, %.0f W at 100 %% (80 rpm)", std::exp(model.front()),
-           std::exp(model[ERG_POINTS / 2]), std::exp(model.back()));
+  ESP_LOGD(TAG, "ERG model saved: %.0f W at 0 %%, %.0f W at 50 %%, %.0f W at 100 %% (80 rpm)",
+           std::exp(model.level.front()), std::exp(model.level[ERG_POINTS / 2]), std::exp(model.level.back()));
 }
 void BikeController::reset_erg_model() {
   controller_.reset_erg_model();

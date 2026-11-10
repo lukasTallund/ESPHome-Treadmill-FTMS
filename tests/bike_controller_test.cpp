@@ -168,14 +168,17 @@ static void erg_tests() {
 
   // The learned model is rising and can be stored and restored.
   ErgModel model = c.erg_model();
-  for (int i = 1; i < ERG_POINTS; ++i) assert(model[i] > model[i - 1]);
+  for (int i = 1; i < ERG_POINTS; ++i) assert(model.level[i] > model.level[i - 1]);
   assert(near(c.model_power(65, 80), brake(65, 80), brake(65, 80) * 0.25f));
   Controller fresh;
   assert(fresh.set_erg_model(model) && fresh.erg_model() == model);
   ErgModel broken = model;
-  broken[4] = broken[3] - 1;
+  broken.level[4] = broken.level[3] - 1;
   assert(!fresh.set_erg_model(broken) && fresh.erg_model() == model);
-  broken[4] = NAN;
+  broken.level[4] = NAN;
+  assert(!fresh.set_erg_model(broken));
+  broken = model;
+  broken.confidence[2] = 2;
   assert(!fresh.set_erg_model(broken));
 
   // Cadence drop: the regulator holds instead of pulling the cable harder.
@@ -214,9 +217,42 @@ static void erg_tests() {
   assert(c.mode() == Mode::MANUAL);
 }
 
+// Riding Manual teaches the brake model: ERG afterwards lands on a new target
+// right away instead of searching for it.
+static void manual_learning_tests() {
+  Controller c;
+  c.set_homed(true);
+  Ride ride{c};
+  for (int level = 10; level <= 19; ++level) {
+    c.set_manual(c.level_position(level));
+    ride.run(12000);
+  }
+  // A level change restarts the settling: nothing is learned mid-move.
+  uint32_t version = c.erg_model_version();
+  c.shift(-1);
+  ride.run(2000);
+  assert(c.erg_model_version() == version);
+  // Between two learned levels the model interpolates, so the first landing
+  // can be off on the steepest part of the brake; one correction fixes it.
+  for (float watts : {120.0f, 220.0f, 160.0f}) {
+    c.target_power(watts);
+    ride.run(3000);
+    assert(near(ride.run(1000), watts, watts * 0.25f));
+    ride.run(5000);
+    assert(near(ride.run(1000), watts, watts * 0.08f));
+  }
+  // Without pedalling nothing is learned.
+  ride.cadence = 0;
+  version = c.erg_model_version();
+  c.control_stop();
+  ride.run(20000);
+  assert(c.erg_model_version() == version);
+}
+
 int main() {
   manual_tests();
   simulation_tests();
   erg_tests();
+  manual_learning_tests();
   std::cout << "bike_controller_test passed\n";
 }

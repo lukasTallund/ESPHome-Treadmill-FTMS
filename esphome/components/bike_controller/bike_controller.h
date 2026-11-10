@@ -52,8 +52,8 @@ class BikeController : public PollingComponent {
   void event_(const char *format, ...);
   void save_erg_model_();
   Controller controller_;
-  // The learned ERG model survives reboots; saved when ERG ends and at most
-  // once a minute while it learns.
+  // The learned ERG model survives reboots; saved at most once a minute
+  // while it learns.
   ESPPreferenceObject erg_model_pref_;
   uint32_t saved_model_version_{0}, saved_model_ms_{0}, logged_model_version_{0};
   float logged_target_{NAN};

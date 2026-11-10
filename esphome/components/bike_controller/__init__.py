@@ -11,7 +11,7 @@ Settings = ns.struct("Settings")
 # Commissioning defaults; see controller.h. Positions are % of calibrated travel.
 FLOAT_SETTINGS = {
     "min_position": 0.0, "max_position": 100.0, "gear_low": 0.0, "gear_high": 75.0, "sim_gain": 4.0,
-    "erg_model_low": 20.0, "erg_model_high": 400.0, "erg_learn": 0.6, "erg_settle": 4.0, "erg_deadband": 0.04,
+    "erg_model_low": 20.0, "erg_model_high": 400.0, "erg_learn": 1.0, "erg_settle": 4.0, "erg_deadband": 0.04,
     "erg_rate": 30.0, "erg_min_cadence": 30.0,
 }
 
