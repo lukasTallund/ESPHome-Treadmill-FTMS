@@ -24,7 +24,7 @@ substitutions:
   # CYCPLUS BC2 shifters (packages/bike/bc2.yaml): left resistance, right turns.
   bc2_left_mac: "E5:D0:81:4A:55:C0"
   bc2_right_mac: "CB:65:F8:A3:4C:07"
-  servo_pulse_min: "500"   # calibrated with the wheel, 2026-10-28
+  servo_pulse_min: "800"   # as set in Home Assistant, 2026-11-09
   servo_pulse_max: "1995"
   # Stepper (not fitted): pins chosen for the ESP32-S3-Touch-LCD-2. On the
   # ESP32-S3-Touch-LCD-1.47 GPIO15/16 are its TF card, so pick other header
