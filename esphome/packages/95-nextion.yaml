@@ -248,8 +248,12 @@ interval:
           char t[8] = "--:--";
           if (now.is_valid()) snprintf(t, sizeof t, "%02u:%02u", (unsigned) (now.hour % 24), (unsigned) (now.minute % 60));
           if (strcmp(t, time_shown) != 0) { d->set_component_text("mainPage.tTime", t); strcpy(time_shown, t); }
-          const bool conn = id(fit_smart).connected();
           const float v = id(heart_rate_sensor).state;
+          bool conn = id(fit_smart).connected();
+          #ifdef USE_XIAO_ANT
+          // This fork: heart rate can also arrive over ANT+ through the XIAO.
+          conn = conn || (std::isfinite(v) && v > 0);
+          #endif
           const int hr = (conn && !isnan(v) && v > 0) ? (int) lroundf(v) : -1;
           if (hr != hr_shown) {
             if (hr > 0) d->set_component_text_printf("mainPage.tHr", "%d", hr);
