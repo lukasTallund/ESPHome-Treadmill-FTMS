@@ -26,8 +26,10 @@ substitutions:
   bc2_right_mac: "CB:65:F8:A3:4C:07"
   servo_pulse_min: "500"   # calibrated with the wheel, 2026-10-28
   servo_pulse_max: "1995"
-  # Stepper (not fitted): free header pins. StallGuard threshold and mechanics
-  # still to be measured.
+  # Stepper (not fitted): pins chosen for the ESP32-S3-Touch-LCD-2. On the
+  # ESP32-S3-Touch-LCD-1.47 GPIO15/16 are its TF card, so pick other header
+  # pins before fitting it. StallGuard threshold and mechanics still to be
+  # measured.
   # TMC UART: ESP TX through 1 kOhm and ESP RX directly to PDN_UART (pin 4, left row).
   tmc_tx_pin: GPIO10
   tmc_rx_pin: GPIO11

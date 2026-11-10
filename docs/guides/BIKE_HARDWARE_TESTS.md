@@ -45,7 +45,7 @@ Placeholders to replace as you go, all in `esphome/config-bike.yaml` unless note
 ## 4. Bike ESP32-S3 display board
 
 - [ ] Identify the board, schematic and free GPIOs; replace the pin placeholders. Avoid strapping pins (0, 3, 45, 46) and the display/SD pins.
-- [ ] The board is a Waveshare ESP32-S3-Touch-LCD-2 (replacing the ESP32-S3-LCD-1.47B, whose screen broke): display (ST7789T3, 240×320), backlight GPIO1 and a tap switching Ride/Debug; servo on IO4, XIAO on IO43/IO44.
+- [x] The board is a Waveshare ESP32-S3-Touch-LCD-1.47 (JD9853 172×320 display, backlight GPIO46; the view is chosen in Home Assistant); servo on IO4, XIAO on RXD/TXD (IO44/IO43), 5 V on VBUS. It replaced the ESP32-S3-Touch-LCD-2, whose chip antenna on the display's metal back gave about -84 dBm next to the access point, which had replaced the ESP32-S3-LCD-1.47B after its screen broke.
 - [ ] Wire the XIAO both ways (ESP TX → XIAO D7, XIAO D6 → ESP RX, GND); repeat sections 1–3 on this board.
 - [ ] DirCon discovery and Zwift pairing work on Wi-Fi with no treadmill running.
 

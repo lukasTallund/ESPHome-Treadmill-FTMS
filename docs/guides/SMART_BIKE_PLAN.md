@@ -142,7 +142,7 @@ The ordered-item status comes from product information supplied by the user. Thi
 | Item | Quantity | Status and selection |
 | --- | --- | --- |
 | Favero MX-1 and Garmin HRM Pro Plus | Existing | Reuse; pedals and heart rate via ANT+ (BLE pedal fallback remains) |
-| ESP32-S3 with 2 inch touch display, 16 MB flash and 8 MB PSRAM | 1 | Waveshare ESP32-S3-Touch-LCD-2 (ST7789T3 240×320, CST816D touch): LCD SPI GPIO38/39, CS GPIO45, DC GPIO42, backlight GPIO1, touch/IMU I2C GPIO48/47 (interrupt GPIO46), TF CS GPIO41, battery ADC GPIO5. Replaced the ESP32-S3-LCD-1.47B after its screen broke |
+| ESP32-S3 with display, 16 MB flash and 8 MB PSRAM | 1 | Waveshare ESP32-S3-Touch-LCD-1.47 (JD9853 172×320, AXS5106L touch unused): LCD SPI GPIO38/39, CS GPIO21, DC GPIO45, reset GPIO40, backlight GPIO46, touch I2C GPIO42/41, TF GPIO13-18, battery ADC GPIO12; header 4, RXD, TXD, VBUS, GND. The ESP32-S3-Touch-LCD-2 before it had poor WiFi (chip antenna on the display's metal back, about -84 dBm next to the access point) |
 | NEMA17 with integrated 300 mm T8 lead screw | 1 | Ordered: JoyNano H40-T8, 1.8°, 1.68 A/phase, 1.65 Ω, 3.2 mH, 40 Ncm holding. Lead not stated (T8 screws are usually 8 mm/rev, some 2 mm): measure |
 | TMC2209 module | 1 | Ordered: BIGTREETECH TMC2209 V1.2 (sold by KINGPRINTER), Rsense 0.11 Ω, VM 5.5–28 V, logic 3.3–5 V. UART on PDN_UART (fourth pin, left row): ESP TX through 1 kΩ, ESP RX direct; DIAG on the upward pin |
 | Adjustable 3–24 V adapter, advertised maximum 5 A | 1 | Ordered; verify polarity and capacity at the selected voltage. Prefer 24 V for the motor (more torque at speed with 3.2 mH; the motor's "12 V" is nominal under a current-controlled driver; TMC2209 max 28 V) |

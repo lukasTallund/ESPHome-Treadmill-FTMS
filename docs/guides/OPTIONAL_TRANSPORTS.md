@@ -5,11 +5,11 @@ This fork adds two separately flashed devices on top of the original treadmill p
 | Build | Board | What it adds |
 | --- | --- | --- |
 | `config-treadmill.yaml` | Treadmill ESP32-S3 + XIAO nRF52840 | DirCon `KICKR RUN` (Zwift over Wi-Fi), heart rate and SDM cadence over ANT+, ANT+ footpod to the watch, BLE strap fallback |
-| `config-bike.yaml` | Bike ESP32-S3 (2" touch display) + XIAO nRF52840 | DirCon `KICKR BIKE` controllable by Zwift and a Zwift Ride controller for turns and virtual shifting, ANT+ heart rate and bicycle power, two CYCPLUS BC2 shifters, resistance controller with a servo or stepper |
+| `config-bike.yaml` | Bike ESP32-S3 (1.47" display) + XIAO nRF52840 | DirCon `KICKR BIKE` controllable by Zwift and a Zwift Ride controller for turns and virtual shifting, ANT+ heart rate and bicycle power, two CYCPLUS BC2 shifters, resistance controller with a servo or stepper |
 
 ```sh
 esphome run esphome/config-treadmill.yaml --device 192.168.10.82
-esphome run esphome/config-bike.yaml --device 192.168.10.42
+esphome run esphome/config-bike.yaml --device bike.local
 bash tools/test-transports.sh   # host tests for the components
 ```
 
