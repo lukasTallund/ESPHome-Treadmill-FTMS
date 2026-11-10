@@ -1,0 +1,42 @@
+# 2" ST7789T3 (240x320) with CST816D touch on the bike board, a Waveshare
+# ESP32-S3-Touch-LCD-2 (schematic ESP32-S3-Touch-LCD-2-SchDoc): LCD SPI on
+# GPIO38/39 (shared with the TF slot, CS GPIO41), CS GPIO45, DC GPIO42, no
+# reset; backlight GPIO1 through a transistor; touch and the QMI8658 IMU on
+# I2C GPIO48/47, touch interrupt GPIO46; battery ADC GPIO5. Its WiFi is
+# poor (chip antenna on the display's metal back, about -84 dBm next to the
+# access point), so the bike no longer uses it.
+psram:
+  mode: octal
+  speed: 80MHz
+
+spi:
+  - id: display_spi
+    clk_pin: GPIO39
+    mosi_pin: GPIO38
+
+output:
+  - platform: ledc
+    id: display_backlight_output
+    pin: GPIO1
+    channel: 0  # its own LEDC timer; see servo.yaml
+
+light:
+  - platform: monochromatic
+    id: display_backlight
+    name: Display Backlight
+    output: display_backlight_output
+    restore_mode: ALWAYS_ON
+    entity_category: config
+
+display:
+  - platform: mipi_spi
+    id: bike_display
+    model: ST7789V
+    spi_id: display_spi
+    dimensions:
+      width: 240
+      height: 320
+    invert_colors: true
+    cs_pin: GPIO45
+    dc_pin: GPIO42
+    rotation: 0  # mounted upright

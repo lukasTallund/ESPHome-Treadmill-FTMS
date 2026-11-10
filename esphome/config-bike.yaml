@@ -2,26 +2,24 @@
 # DirCon KICKR BIKE that Zwift can control. The resistance actuator is the
 # servo (packages/bike/servo.yaml) or, once fitted, the stepper
 # (packages/bike/motor.yaml): swap the actuator line below.
-# Board: the Waveshare ESP32-S3-Touch-LCD-2 got about -84 dBm next to the AP
-# (a DevKitC-1 beside it -60): its chip antenna sits on the display's metal
-# back. Until that is solved the old ESP32-S3-LCD-1.47B (broken screen) runs
-# headless with the same servo and XIAO pins; the display line is commented
-# out below.
+# Board: a Waveshare ESP32-S3-Touch-LCD-1.47 (-56 dBm at the bike in UniFi).
+# The ESP32-S3-Touch-LCD-2 got about -84 dBm there (its chip antenna sits on
+# the display's metal back); its display package is kept for reference. For
+# the old ESP32-S3-LCD-1.47B (broken screen), comment out both display lines.
 substitutions:
   device_name: bike
   # Sent to the XIAO at runtime. "any" pairs with the first device found and
   # logs its real ID; replace with that ID to ignore other nearby sensors.
   ant_hr_device_id: any
   ant_power_device_id: "22176"  # the pedals
-  # Header pins of the Waveshare ESP32-S3-Touch-LCD-2 (P1: IO2, IO4, IO6,
-  # IO16-18, IO21, IO8, IO7, IO10, IO20, IO19; P2: IO43, IO44, IO47, IO48,
-  # IO15, IO13, IO11, IO12, IO14, IO9). IO19/20 are USB, IO47/48 the touch and
-  # IMU I2C bus.
-  # XIAO on UART0, IO43/IO44 (P2 pins 3/4; the log uses USB instead).
+  # The same pins on all three boards' headers. ESP32-S3-Touch-LCD-1.47: 4,
+  # RXD (IO44), TXD (IO43), VBUS (5 V in) and GND.
+  # XIAO on UART0, IO43/IO44 (the log uses USB instead): XIAO TX to RXD,
+  # XIAO RX to TXD.
   xiao_rx_pin: GPIO44
   xiao_tx_pin: GPIO43
-  # Servo signal on IO4 (P1 pin 2), 3.3 V directly; pulses calibrated in
-  # Home Assistant ("Servo Pulse At 0%/100%", restored after boot).
+  # Servo signal on IO4, 3.3 V directly; pulses calibrated in Home Assistant
+  # ("Servo Pulse At 0%/100%", restored after boot).
   servo_pin: GPIO4
   # CYCPLUS BC2 shifters (packages/bike/bc2.yaml): left resistance, right turns.
   bc2_left_mac: "E5:D0:81:4A:55:C0"
@@ -60,7 +58,9 @@ packages:
   controller: !include packages/bike/controller.yaml
   actuator: !include packages/bike/servo.yaml
   # actuator: !include packages/bike/motor.yaml
-  # display: !include packages/bike/display.yaml  # ESP32-S3-Touch-LCD-2 only
+  display: !include packages/bike/display.yaml
+  display_board: !include packages/bike/display-touch-lcd-1.47.yaml
+  # display_board: !include packages/bike/display-touch-lcd-2.yaml
   zwift_control: !include packages/bike/zwift-control.yaml
   standby: !include packages/bike/standby.yaml
   shifters: !include packages/bike/bc2.yaml

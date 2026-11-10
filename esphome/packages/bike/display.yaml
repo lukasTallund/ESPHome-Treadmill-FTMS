@@ -1,33 +1,9 @@
-# 2" ST7789T3 (240x320) with CST816D touch on the bike board, a Waveshare
-# ESP32-S3-Touch-LCD-2 (schematic ESP32-S3-Touch-LCD-2-SchDoc): LCD SPI on
-# GPIO38/39 (shared with the TF slot, CS GPIO41), CS GPIO45, DC GPIO42, no
-# reset; backlight GPIO1 through a transistor; touch and the QMI8658 IMU on
-# I2C GPIO48/47, touch interrupt GPIO46; battery ADC GPIO5. Touch is not
-# used: sweat on the glass switched views by itself. The view is chosen in
-# Home Assistant ("Display View").
-psram:
-  mode: octal
-  speed: 80MHz
-
-spi:
-  - id: display_spi
-    clk_pin: GPIO39
-    mosi_pin: GPIO38
-
-output:
-  - platform: ledc
-    id: display_backlight_output
-    pin: GPIO1
-    channel: 0  # its own LEDC timer; see servo.yaml
-
-light:
-  - platform: monochromatic
-    id: display_backlight
-    name: Display Backlight
-    output: display_backlight_output
-    restore_mode: ALWAYS_ON
-    entity_category: config
-
+# Bike display layout, shared by the boards: portrait, 320 px high, any
+# width (240 on the 2" board, 172 on the 1.47"). The board's package
+# (display-*.yaml) provides the panel, SPI bus, PSRAM and backlight; include
+# one of them next to this package. Touch is not used: sweat on the glass
+# switched views by itself. The view is chosen in Home Assistant ("Display
+# View").
 font:
   - file: "gfonts://Roboto Condensed@700"
     id: font_large
@@ -81,17 +57,7 @@ interval:
           call.perform();
 
 display:
-  - platform: mipi_spi
-    id: bike_display
-    model: ST7789V
-    spi_id: display_spi
-    dimensions:
-      width: 240
-      height: 320
-    invert_colors: true
-    cs_pin: GPIO45
-    dc_pin: GPIO42
-    rotation: 0  # mounted upright
+  - id: !extend bike_display
     update_interval: 500ms
     lambda: |-
       auto value = [](float x, const char *fmt, char *out, size_t size) {
