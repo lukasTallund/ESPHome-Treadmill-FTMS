@@ -1,6 +1,8 @@
 # Two CYCPLUS BC2 shifters over BLE (packages/bike: the bike board has no BLE
 # server, so both connections are free). Left unit: down/up, a level in
-# Manual or a gear in Simulation (nothing in ERG). Right unit: turns at
+# Manual or a gear in Simulation; in ERG it presses the Zwift Ride's shift
+# buttons, which Zwift takes as workout intensity (bias) down/up, so the
+# target changes in Zwift. Right unit: turns at
 # intersections in Zwift through a Zwift Ride controller, a second DirCon
 # device (pair it under Controls): - left, + right (each followed by A, which
 # Zwift asks for to take the turn), hold + A alone (straight on), hold -
@@ -54,10 +56,17 @@ sensor:
     lambda: |-
       auto &decoder = id(bc2_left_decoder);
       if (!decoder.decode(x.data(), x.size())) return NAN;
+      using Ride = treadmill::dircon::ZwiftRideController;
       int steps = decoder.clicks(0) - decoder.clicks(1);
       if (steps != 0) {
-        ESP_LOGI("bc2", "Left shifter: %+d", steps);
-        for (int i = 0; i < abs(steps); ++i) id(resistance).shift(steps > 0 ? +1 : -1);
+        bool erg = id(resistance).controller().mode() == esphome::bike_controller::Mode::ERG;
+        if (erg && id(dircon_ride).ride_connected()) {
+          ESP_LOGI("bc2", "Left shifter: Zwift bias %+d", steps);
+          for (int i = 0; i < abs(steps); ++i) id(dircon_ride).ride_press(steps > 0 ? Ride::SHIFT_UP_RIGHT : Ride::SHIFT_DOWN_LEFT);
+        } else {
+          ESP_LOGI("bc2", "Left shifter: %+d%s", steps, erg ? " (ERG, Zwift Ride not connected)" : "");
+          for (int i = 0; i < abs(steps); ++i) id(resistance).shift(steps > 0 ? +1 : -1);
+        }
       }
       if (steps != 0 || decoder.long_press(0) || decoder.long_press(1)) id(bike_activity_ms) = millis();
       return decoder.battery();
