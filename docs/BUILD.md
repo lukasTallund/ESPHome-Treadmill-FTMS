@@ -2,6 +2,8 @@
 
 [Русская версия](BUILD.ru.md) · [Back to README](../README.md)
 
+Source builds require **ESPHome 2026.11.0 or newer** for the built-in Nextion and VL53L1X drivers. The local BLE server patch for FTMS/Zwift is still included.
+
 ## Two builds, one code base
 
 All logic lives in [`esphome/packages/00-core.yaml`](../esphome/packages/00-core.yaml) and the packages it includes. The two top-level files differ only in the network part:
@@ -17,6 +19,16 @@ For the private build copy [`secrets.example.yaml`](../esphome/secrets.example.y
 
 > [!NOTE]
 > The public build has no ESPHome OTA, so the ESPHome dashboard cannot flash it over Wi-Fi. Flash it over USB, or install releases from the web page. The private build can be flashed over Wi-Fi, but only after it has been flashed once over USB.
+
+## Display selection
+
+In `esphome/packages/00-core.yaml`, set `display_mode` under `substitutions` before building:
+
+- `"0"` — no display. The web UI and Bluetooth FTMS remain available; the Nextion driver and its UART are not included.
+- `"1"` — Nextion (default).
+- `"2"` — reserved for LVGL; not supported yet.
+
+This is a build-time choice, not a setting on the treadmill. Changing it requires rebuilding and flashing. For a prebuilt image, use the [USB web installer](https://samsonovss.github.io/ESPHome-Treadmill-FTMS/install/) and select the matching display variant (available starting with beta.13). Starting with beta.15, both builds support one-click GitHub updates on separate channels. Earlier no-display builds must be updated manually once using the matching no-display OTA image.
 
 ## Changing the web interface
 

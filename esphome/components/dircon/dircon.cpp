@@ -4,6 +4,7 @@
 
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
+#include "esphome/core/alloc_helpers.h"  // get_mac_address() since ESPHome 2026.11
 #include "esphome/core/application.h"
 #include "esphome/components/network/util.h"
 #ifdef USE_ESP32_BLE_SERVER
