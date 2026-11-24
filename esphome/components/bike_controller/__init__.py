@@ -12,7 +12,7 @@ Settings = ns.struct("Settings")
 FLOAT_SETTINGS = {
     "min_position": 0.0, "max_position": 100.0, "gear_low": 0.0, "gear_high": 75.0, "sim_gain": 4.0,
     "erg_model_low": 20.0, "erg_model_high": 400.0, "erg_learn": 1.0, "erg_settle": 4.0, "erg_deadband": 0.04,
-    "erg_rate": 30.0, "erg_min_cadence": 30.0,
+    "erg_rate": 30.0, "erg_min_cadence": 30.0, "erg_cadence_exponent": 1.25,
 }
 
 
@@ -46,7 +46,7 @@ async def to_code(config):
     values["stale_ms"] = config["stale_timeout"].total_milliseconds
     order = ("min_position", "max_position", "gear_low", "gear_high", "sim_gain", "start_gear",
              "erg_model_low", "erg_model_high", "erg_learn", "erg_settle", "erg_deadband", "erg_rate",
-             "erg_min_cadence", "power_filter_s", "stale_ms")
+             "erg_min_cadence", "erg_cadence_exponent", "power_filter_s", "stale_ms")
     settings = cg.StructInitializer(Settings, *[(key, values[key]) for key in order])
     var = cg.new_Pvariable(config[CONF_ID], settings)
     await cg.register_component(var, config)

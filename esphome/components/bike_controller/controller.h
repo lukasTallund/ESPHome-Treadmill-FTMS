@@ -34,9 +34,10 @@ constexpr uint16_t GEAR_RATIOS[GEARS] = {7500, 8700, 9900, 11100, 12300, 13800, 
                                          18600, 20400, 22200, 24000, 26100, 28200, 30300, 32400,
                                          34900, 37400, 39900, 42400, 45400, 48400, 51400, 54900};
 // The brake as ERG sees it: ln(power) at REFERENCE_CADENCE at ERG_POINTS
-// evenly spaced positions, rising along the travel. Eddy-current power grows
-// about with cadence squared, which is how measurements and targets are moved
-// to the reference cadence. Each point also has a confidence: measured near
+// evenly spaced positions, rising along the travel. Power grows with cadence
+// to erg_cadence_exponent (about 1.25 measured on this bike: less than the
+// square of an ideal eddy brake), which is how measurements and targets are
+// moved to the reference cadence. Each point also has a confidence: measured near
 // it (1) or never (0). Points without confidence follow the measured ones
 // (interpolated between them, or the starting shape beyond them), so two
 // measurements already give a usable slope and corrections stay local.
@@ -61,6 +62,7 @@ struct Settings {
   float erg_deadband{0.04f};           // relative power error left alone
   float erg_rate{30};                  // max % per second
   float erg_min_cadence{30};           // RPM; below this ERG holds position
+  float erg_cadence_exponent{1.25f};   // power ~ cadence^this at one position
   float power_filter_s{1.0f};          // power low-pass time constant
   uint32_t stale_ms{3000};             // measurements older than this are ignored
 };
@@ -145,6 +147,10 @@ class Controller {
     measured_ = true;
     measured_ms_ = now;
     window_.add(watts, cadence, now - settled_from_ >= static_cast<uint32_t>(s_.erg_settle * 500));
+    if (!(std::fabs(cadence - calm_cadence_) <= STEADY_RPM / 2)) {  // also when either is NaN
+      calm_cadence_ = cadence;
+      calm_from_ = now;
+    }
   }
 
   // Advances the controller; call periodically (e.g. every 250 ms).
@@ -227,8 +233,11 @@ class Controller {
   // counts over the whole settling time, power over its second half, after
   // the pedals have caught up with the last move; the correction uses the
   // mean power of that half. One correction moves the model by at most
-  // MAX_CORRECTION.
+  // MAX_CORRECTION. The cadence must also have been calm for CALM_MS before
+  // the window ends, whatever moved meanwhile: a window that starts as a
+  // spin-up ends sees only the lagging surge power and looks steady.
   static constexpr float STEADY_RPM = 6, STEADY_POWER = 1.3f, MAX_CORRECTION = 0.5f;
+  static constexpr uint32_t CALM_MS = 8000;
   struct Window {
     float power_min, power_max, power_sum, cadence_min, cadence_max;
     int samples, late_samples;
@@ -266,8 +275,10 @@ class Controller {
   }
 
   // ln(power) moved to the reference cadence.
-  static float cadence_term_(float cadence) { return 2 * std::log(std::max(cadence, 1.0f) / REFERENCE_CADENCE); }
-  static float normalised_(float watts, float cadence) { return std::log(std::max(watts, 1.0f)) - cadence_term_(cadence); }
+  float cadence_term_(float cadence) const {
+    return s_.erg_cadence_exponent * std::log(std::max(cadence, 1.0f) / REFERENCE_CADENCE);
+  }
+  float normalised_(float watts, float cadence) const { return std::log(std::max(watts, 1.0f)) - cadence_term_(cadence); }
   // Fractional model point (0 to ERG_POINTS - 1) of a position.
   float point_(float position) const { return (clamp_(position) - s_.min_position) / span_() * (ERG_POINTS - 1); }
   // The starting model: exponential between the configured powers.
@@ -339,7 +350,8 @@ class Controller {
     if (now - settled_from_ < static_cast<uint32_t>(s_.erg_settle * 1000)) return;
     float watts = window_.late_power();
     float reference = std::isfinite(target) ? target : model_power(position_, smooth_cadence_);
-    if (window_.steady() && std::fabs(std::log(std::max(watts, 1.0f) / std::max(reference, 1.0f))) > s_.erg_deadband)
+    bool calm = std::isfinite(calm_cadence_) && now - calm_from_ >= CALM_MS;
+    if (calm && window_.steady() && std::fabs(std::log(std::max(watts, 1.0f) / std::max(reference, 1.0f))) > s_.erg_deadband)
       correct_(watts, std::isfinite(target) ? s_.erg_learn : 1.0f);
     restart_(now);
   }
@@ -371,9 +383,9 @@ class Controller {
   Settings s_;
   Mode mode_{Mode::MANUAL}, base_{Mode::MANUAL};
   float position_, grade_{0}, target_power_{0}, anchor_{0};
-  float power_{0}, cadence_{NAN}, smooth_cadence_{NAN};
+  float power_{0}, cadence_{NAN}, smooth_cadence_{NAN}, calm_cadence_{NAN};
   int level_{1}, gear_;
-  uint32_t measured_ms_{0}, updated_ms_{0}, settled_from_{0}, model_version_{0};
+  uint32_t measured_ms_{0}, updated_ms_{0}, settled_from_{0}, model_version_{0}, calm_from_{0};
   bool homed_{false}, measured_{false}, updated_{false}, holding_{false}, entering_{false};
   ErgModel model_{};
   Window window_{};

@@ -79,9 +79,9 @@ static void simulation_tests() {
 
 // A magnetic brake that is nearly free at the slack end and steep around
 // two thirds of the travel (about 10 W at 40 % and 200 W at 65 % at 80 rpm),
-// with power growing with cadence squared.
+// with power growing with cadence to 1.25 (as measured on the real bike).
 static float brake(float position, float cadence) {
-  return (cadence / 80) * (cadence / 80) * (5 + 600 / (1 + std::exp(-(position - 70) / 7)));
+  return std::pow(cadence / 80, 1.25f) * (5 + 600 / (1 + std::exp(-(position - 70) / 7)));
 }
 
 // A ride: the controller every 250 ms, the power meter at 1 Hz reporting the
@@ -138,7 +138,7 @@ static void erg_tests() {
   float before = c.position();
   ride.cadence = 70;
   ride.run(1000);
-  assert(c.position() > before + 2);
+  assert(c.position() > before + 1);
   ride.run(8000);
   assert(near(ride.run(1000), 135, 135 * 0.1f));
   ride.cadence = 85;
@@ -150,18 +150,28 @@ static void erg_tests() {
   c.target_power(250);
   ride.run(15000);
   float model_before = c.model_power(66, 80);
-  float lowest = 1e9;
-  for (int i = 0; i < 10; ++i) {
-    ride.cadence = 85 + 2.5f * i;
-    ride.surge = 1.4f;
-    ride.run(1000);
-  }
-  ride.surge = 1;
-  for (int i = 0; i < 20; ++i) {
-    ride.cadence = std::max(90.0f, ride.cadence - 2);
-    lowest = std::min(lowest, ride.run(1000));
-  }
-  assert(lowest > 250 * 0.85f && c.model_power(66, 80) > model_before * 0.85f);
+  // The same cadence swing without the surge, from the same state, is the
+  // reference: the surge may not make the dip deeper.
+  auto swing = [](Ride &r, float surge) {
+    float lowest = 1e9;
+    for (int i = 0; i < 10; ++i) {
+      r.cadence = 85 + 2.5f * i;
+      r.surge = surge;
+      r.run(1000);
+    }
+    r.surge = 1;
+    for (int i = 0; i < 20; ++i) {
+      r.cadence = std::max(90.0f, r.cadence - 2);
+      lowest = std::min(lowest, r.run(1000));
+    }
+    return lowest;
+  };
+  Controller twin = c;
+  Ride twin_ride{twin, ride.now, ride.cadence, ride.surge};
+  std::copy(std::begin(ride.history), std::end(ride.history), twin_ride.history);
+  float reference = swing(twin_ride, 1);
+  float lowest = swing(ride, 1.4f);
+  assert(lowest > reference * 0.95f && c.model_power(66, 80) > model_before * 0.85f);
   ride.cadence = 85;
   c.target_power(135);
   ride.run(20000);
@@ -249,10 +259,42 @@ static void manual_learning_tests() {
   assert(c.erg_model_version() == version);
 }
 
+// Short hard intervals as ridden on 2026-11-13: 30 s at 500 W spinning
+// 100-110 rpm, 2.5 min at 125 W grinding 50-65 rpm. The slow rests must not
+// teach the model wrong powers for the intervals: from the third interval on
+// the power reaches the target within the interval.
+static void interval_tests() {
+  Controller c;
+  c.set_homed(true);
+  Ride ride{c};
+  c.target_power(125);
+  ride.cadence = 85;
+  ride.run(180000);
+  for (int i = 1; i <= 12; ++i) {
+    c.target_power(500);
+    float sum = 0;
+    for (int s = 0; s < 30; ++s) {
+      ride.cadence = std::min(110.0f, 95.0f + s);
+      float p = ride.run(1000);
+      if (s >= 15) sum += p;
+    }
+    if (i >= 3) assert(near(sum / 15, 500, 50));
+    c.target_power(125);
+    float rest = 0;
+    for (int s = 0; s < 150; ++s) {
+      ride.cadence = s < 60 ? 50 : 65;
+      float p = ride.run(1000);
+      if (s >= 120) rest += p;
+    }
+    assert(near(rest / 30, 125, 20));
+  }
+}
+
 int main() {
   manual_tests();
   simulation_tests();
   erg_tests();
   manual_learning_tests();
+  interval_tests();
   std::cout << "bike_controller_test passed\n";
 }

@@ -10,7 +10,7 @@ static const char *const TAG = "bike_controller";
 static const char *const MODES[] = {"Manual", "Simulation", "ERG"};
 
 void BikeController::setup() {
-  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model_v2"));
+  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model_v3"));
   ErgModel model;
   if (erg_model_pref_.load(&model) && controller_.set_erg_model(model)) ESP_LOGI(TAG, "ERG model restored");
   saved_model_version_ = logged_model_version_ = controller_.erg_model_version();
