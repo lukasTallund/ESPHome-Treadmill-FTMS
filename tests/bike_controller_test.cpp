@@ -134,7 +134,9 @@ static void erg_tests() {
   assert(near(ride.run(1000), 135, 135 * 0.1f));
 
   // Slower pedalling at the same target: the actuator follows the cadence
-  // right away instead of waiting for the power to fall.
+  // right away instead of waiting for the power to fall (once the recovery
+  // after the drop from 250 W is over).
+  ride.run(50000);
   float before = c.position();
   ride.cadence = 70;
   ride.run(1000);
@@ -278,7 +280,9 @@ static void interval_tests() {
       float p = ride.run(1000);
       if (s >= 15) sum += p;
     }
-    if (i >= 3) assert(near(sum / 15, 500, 50));
+    // The model starts unlearned and the rests no longer pull the brake up
+    // to the interval's positions, so the top is learned in the intervals.
+    if (i >= 5) assert(near(sum / 15, 500, 50));
     c.target_power(125);
     float rest = 0;
     for (int s = 0; s < 150; ++s) {
@@ -290,11 +294,48 @@ static void interval_tests() {
   }
 }
 
+// After an interval the rider's cadence collapses to 55 rpm. For the first
+// 30 s the brake tightens only as far as 80 rpm would need; afterwards ERG holds
+// the target again. A new rise of the target ends the recovery at once.
+static void recovery_tests() {
+  Controller c;
+  c.set_homed(true);
+  Ride ride{c};
+  c.target_power(125);
+  ride.cadence = 85;
+  ride.run(180000);
+  c.target_power(500);
+  ride.cadence = 105;
+  ride.run(30000);
+  c.target_power(125);
+  ride.run(3000);  // legs still spinning as the brake lets go
+  ride.cadence = 55;
+  ride.run(24000);
+  // Set as if at 80 rpm: well below what 55 rpm would need.
+  float recovering = c.position();
+  ride.run(60000);
+  assert(c.position() > recovering + 3);
+  assert(near(ride.run(10000), 125, 20));
+  // A rise inside the recovery is followed at the real cadence.
+  c.target_power(500);
+  ride.cadence = 105;
+  ride.run(30000);
+  c.target_power(125);
+  ride.run(5000);
+  float low = c.position();
+  ride.cadence = 55;
+  c.target_power(250);
+  ride.run(15000);
+  assert(near(ride.run(5000), 250, 40));
+  assert(c.position() > low + 3);
+}
+
 int main() {
   manual_tests();
   simulation_tests();
   erg_tests();
   manual_learning_tests();
   interval_tests();
+  recovery_tests();
   std::cout << "bike_controller_test passed\n";
 }

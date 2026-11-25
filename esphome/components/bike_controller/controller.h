@@ -129,6 +129,9 @@ class Controller {
       mode_ = Mode::ERG;
       entering_ = true;
     }
+    // A big drop (an interval ending) starts a recovery; a rise ends it.
+    if (watts < target_power_ * RECOVERY_DROP) recovery_pending_ = true;
+    else if (watts > target_power_) recovery_pending_ = recovering_ = false;
     target_power_ = watts;
   }
   // Zwift stopped or disconnected: back to the base mode.
@@ -238,6 +241,14 @@ class Controller {
   // spin-up ends sees only the lagging surge power and looks steady.
   static constexpr float STEADY_RPM = 6, STEADY_POWER = 1.3f, MAX_CORRECTION = 0.5f;
   static constexpr uint32_t CALM_MS = 8000;
+  // For RECOVERY_MS after the target drops below RECOVERY_DROP of what it
+  // was, the brake is set as if the cadence were at least REFERENCE_CADENCE:
+  // tired legs slowing down then lose some power instead of meeting a brake
+  // that tightens as they slow (and slows them further). Over the next
+  // RECOVERY_FADE_MS that floor fades out, so a cadence still low then does
+  // not snap the brake shut.
+  static constexpr float RECOVERY_DROP = 0.6f;
+  static constexpr uint32_t RECOVERY_MS = 30000, RECOVERY_FADE_MS = 30000;
   struct Window {
     float power_min, power_max, power_sum, cadence_min, cadence_max;
     int samples, late_samples;
@@ -370,7 +381,19 @@ class Controller {
     }
     float target = std::max(target_power_, 1.0f);
     observe_(now, target);
-    float wanted = position_for_(normalised_(target, smooth_cadence_));
+    if (recovery_pending_) {
+      recovery_pending_ = false;
+      recovering_ = true;
+      recovery_from_ = now;
+    }
+    float cadence = smooth_cadence_;
+    if (recovering_) {
+      uint32_t elapsed = now - recovery_from_;
+      float floor = elapsed <= RECOVERY_MS ? 1 : 1 - static_cast<float>(elapsed - RECOVERY_MS) / RECOVERY_FADE_MS;
+      if (floor <= 0) recovering_ = false;
+      else cadence += floor * std::max(REFERENCE_CADENCE - cadence, 0.0f);
+    }
+    float wanted = position_for_(normalised_(target, cadence));
     float step = s_.erg_rate * dt;
     float next = std::clamp(wanted, position_ - step, position_ + step);
     if (std::fabs(next - anchor_) > SETTLED_BAND) {
@@ -385,8 +408,9 @@ class Controller {
   float position_, grade_{0}, target_power_{0}, anchor_{0};
   float power_{0}, cadence_{NAN}, smooth_cadence_{NAN}, calm_cadence_{NAN};
   int level_{1}, gear_;
-  uint32_t measured_ms_{0}, updated_ms_{0}, settled_from_{0}, model_version_{0}, calm_from_{0};
+  uint32_t measured_ms_{0}, updated_ms_{0}, settled_from_{0}, model_version_{0}, calm_from_{0}, recovery_from_{0};
   bool homed_{false}, measured_{false}, updated_{false}, holding_{false}, entering_{false};
+  bool recovery_pending_{false}, recovering_{false};
   ErgModel model_{};
   Window window_{};
   Correction correction_{};
