@@ -22,7 +22,8 @@ namespace esphome::bike_controller {
 //   (see ErgModel): the actuator goes straight to the position the model
 //   gives for the target at the current cadence, and each time the power has
 //   settled away from the target the model is corrected where the actuator
-//   stands. Riding steadily in Manual or Simulation teaches the model too.
+//   stands. Only ERG teaches the model: in Manual the rider's cadence and
+//   effort wander too much for the power to belong to the position.
 //   Local buttons do nothing, so they cannot fight Zwift.
 // The base mode, Manual or Simulation, is chosen locally (Manual by default).
 // Zwift's power target switches to ERG; when Zwift leaves ERG (it sends
@@ -40,13 +41,20 @@ constexpr uint16_t GEAR_RATIOS[GEARS] = {7500, 8700, 9900, 11100, 12300, 13800, 
 // moved to the reference cadence. Each point also has a confidence: measured near
 // it (1) or never (0). Points without confidence follow the measured ones
 // (interpolated between them, or the starting shape beyond them), so two
-// measurements already give a usable slope and corrections stay local.
+// measurements already give a usable slope and corrections stay local. Each
+// point also counts the steady measurements near it: the more it has, the
+// less one more moves it, so a learned model only drifts slowly. Errors while
+// riding are taken by a fast trim on top of the model instead, which is never
+// stored.
 constexpr int ERG_POINTS = 21;
 constexpr float REFERENCE_CADENCE = 80;
 struct ErgModel {
   std::array<float, ERG_POINTS> level{};
   std::array<float, ERG_POINTS> confidence{};
-  bool operator==(const ErgModel &other) const { return level == other.level && confidence == other.confidence; }
+  std::array<float, ERG_POINTS> samples{};
+  bool operator==(const ErgModel &other) const {
+    return level == other.level && confidence == other.confidence && samples == other.samples;
+  }
 };
 
 struct Settings {
@@ -55,9 +63,9 @@ struct Settings {
   float sim_gain{4};                   // % per grade %
   int start_gear{8};                   // Zwift's starting gear
   // Starting model before anything is learned: power at REFERENCE_CADENCE at
-  // the two travel ends, exponential in between.
-  float erg_model_low{20}, erg_model_high{400};
-  float erg_learn{1.0f};               // share of a model error corrected per step
+  // every tenth of the travel, exponential in between.
+  std::array<float, 11> erg_model{20, 27, 37, 50, 67, 90, 122, 164, 221, 298, 400};
+  float erg_learn{0.15f};              // share of a model error corrected per step, at first
   float erg_settle{4};                 // s at one position before its power counts
   float erg_deadband{0.04f};           // relative power error left alone
   float erg_rate{30};                  // max % per second
@@ -132,6 +140,7 @@ class Controller {
     // A big drop (an interval ending) starts a recovery; a rise ends it.
     if (watts < target_power_ * RECOVERY_DROP) recovery_pending_ = true;
     else if (watts > target_power_) recovery_pending_ = recovering_ = false;
+    if (std::fabs(std::log(std::max(watts, 1.0f) / std::max(target_power_, 1.0f))) > TARGET_JUMP) target_jumped_ = true;
     target_power_ = watts;
   }
   // Zwift stopped or disconnected: back to the base mode.
@@ -147,13 +156,12 @@ class Controller {
     // Targets follow the cadence through the same filter, without jitter.
     if (!std::isfinite(cadence) || !measured_ || !std::isfinite(smooth_cadence_)) smooth_cadence_ = cadence;
     else smooth_cadence_ += alpha * (cadence - smooth_cadence_);
+    if (!std::isfinite(cadence) || !std::isfinite(slow_cadence_) || dt <= 0) slow_cadence_ = cadence;
+    else slow_cadence_ += (1 - std::exp(-dt / SLOW_CADENCE_S)) * (cadence - slow_cadence_);
+    if (!(std::fabs(cadence - slow_cadence_) <= TRIM_RPM) || dt <= 0) cadence_steady_from_ = now;
     measured_ = true;
     measured_ms_ = now;
     window_.add(watts, cadence, now - settled_from_ >= static_cast<uint32_t>(s_.erg_settle * 500));
-    if (!(std::fabs(cadence - calm_cadence_) <= STEADY_RPM / 2)) {  // also when either is NaN
-      calm_cadence_ = cadence;
-      calm_from_ = now;
-    }
   }
 
   // Advances the controller; call periodically (e.g. every 250 ms).
@@ -162,8 +170,8 @@ class Controller {
     updated_ = true;
     updated_ms_ = now;
     switch (mode_) {
-      case Mode::MANUAL: position_ = clamp_(level_position(level_)); observe_(now, NAN); break;
-      case Mode::SIMULATION: position_ = clamp_(gear_position(gear_) + grade_ * s_.sim_gain); observe_(now, NAN); break;
+      case Mode::MANUAL: position_ = clamp_(level_position(level_)); break;
+      case Mode::SIMULATION: position_ = clamp_(gear_position(gear_) + grade_ * s_.sim_gain); break;
       case Mode::ERG: regulate_(dt, now); break;
     }
     return position();
@@ -182,14 +190,15 @@ class Controller {
   bool erg_holding() const { return mode_ == Mode::ERG && holding_; }
 
   // The learned brake model, for keeping it between rides. A stored model
-  // that is not finite and rising, or has confidences outside 0-1, is
-  // refused (returns false).
+  // that is not finite and rising, has confidences outside 0-1 or negative
+  // sample counts, is refused (returns false).
   const ErgModel &erg_model() const { return model_; }
   uint32_t erg_model_version() const { return model_version_; }
   bool set_erg_model(const ErgModel &model) {
     for (int i = 0; i < ERG_POINTS; ++i) {
       if (!std::isfinite(model.level[i]) || (i > 0 && !(model.level[i] > model.level[i - 1]))) return false;
       if (!(model.confidence[i] >= 0 && model.confidence[i] <= 1)) return false;
+      if (!(model.samples[i] >= 0 && std::isfinite(model.samples[i]))) return false;
     }
     model_ = model;
     return true;
@@ -198,6 +207,7 @@ class Controller {
     for (int i = 0; i < ERG_POINTS; ++i) {
       model_.level[i] = starting_level_(i);
       model_.confidence[i] = 0;
+      model_.samples[i] = 0;
     }
     ++model_version_;
   }
@@ -205,6 +215,9 @@ class Controller {
   // that gives a power at a cadence.
   float model_power(float position, float cadence) const { return std::exp(model_at_(position) + cadence_term_(cadence)); }
   float model_position(float watts, float cadence) const { return position_for_(normalised_(watts, cadence)); }
+  // The trim on top of the model while riding ERG (ln of power: +0.1 means
+  // the brake gives about 10 % more than the model says).
+  float erg_trim() const { return trim_; }
   // The last model correction, for logging: where, from what measurement,
   // and the model's power there before and after (W at the measured cadence).
   struct Correction { float position, watts, cadence, before, after; };
@@ -236,11 +249,27 @@ class Controller {
   // counts over the whole settling time, power over its second half, after
   // the pedals have caught up with the last move; the correction uses the
   // mean power of that half. One correction moves the model by at most
-  // MAX_CORRECTION. The cadence must also have been calm for CALM_MS before
-  // the window ends, whatever moved meanwhile: a window that starts as a
-  // spin-up ends sees only the lagging surge power and looks steady.
-  static constexpr float STEADY_RPM = 6, STEADY_POWER = 1.3f, MAX_CORRECTION = 0.5f;
-  static constexpr uint32_t CALM_MS = 8000;
+  // MAX_CORRECTION. Nothing is learned for JUMP_HOLD_MS after the target
+  // jumps by more than TARGET_JUMP (ln): the rider spins up into an interval
+  // or the flywheel carries the legs out of one, and the pedals' power then
+  // has little to do with the brake even while it looks steady.
+  static constexpr float STEADY_RPM = 6, STEADY_POWER = 1.3f, MAX_CORRECTION = 0.5f, TARGET_JUMP = 0.2f;
+  static constexpr uint32_t JUMP_HOLD_MS = 15000;
+  // A point's learning share is erg_learn * LEARN_SAMPLES / (LEARN_SAMPLES +
+  // its steady measurements), but not below LEARN_FLOOR.
+  static constexpr float LEARN_SAMPLES = 20, LEARN_FLOOR = 0.02f;
+  // The trim follows the model's error with time constant TRIM_TAU_S: the
+  // power against the model at the position TRIM_DELAY_MS ago (the actuator
+  // and the power meter lag behind), from TRIM_HOLD_MS after a target jump
+  // (the spin-up), and once the cadence has stayed within TRIM_RPM of its
+  // slow mean for TRIM_STEADY_MS (a surge or a slowdown shows the flywheel, not
+  // the brake, until the power meter has caught up with its end). A target
+  // jump starts it again from 0, since the error
+  // is a different one elsewhere on the travel; it rests during a recovery,
+  // where the legs' power does not belong to the brake.
+  static constexpr float TRIM_TAU_S = 3, TRIM_LIMIT = 0.5f, TRIM_RPM = 3, SLOW_CADENCE_S = 3;
+  static constexpr uint32_t TRIM_DELAY_MS = 3000, TRIM_HOLD_MS = 4000, TRIM_STEADY_MS = 3000;
+  static constexpr int PAST = 20;  // positions kept, one per update (250 ms)
   // For RECOVERY_MS after the target drops below RECOVERY_DROP of what it
   // was, the brake is set as if the cadence were at least REFERENCE_CADENCE:
   // tired legs slowing down then lose some power instead of meeting a brake
@@ -281,7 +310,9 @@ class Controller {
   void correct_(float watts, float share) {
     float before = model_power(position_, smooth_cadence_);
     float delta = share * (normalised_(watts, smooth_cadence_) - model_at_(position_));
+    float was = model_at_(position_);
     learn_(position_, std::clamp(delta, -MAX_CORRECTION, MAX_CORRECTION));
+    trim_ -= model_at_(position_) - was;  // the model now holds that part
     correction_ = {position_, watts, smooth_cadence_, before, model_power(position_, smooth_cadence_)};
   }
 
@@ -292,11 +323,19 @@ class Controller {
   float normalised_(float watts, float cadence) const { return std::log(std::max(watts, 1.0f)) - cadence_term_(cadence); }
   // Fractional model point (0 to ERG_POINTS - 1) of a position.
   float point_(float position) const { return (clamp_(position) - s_.min_position) / span_() * (ERG_POINTS - 1); }
-  // The starting model: exponential between the configured powers.
+  // The starting model: exponential between the configured powers, kept
+  // rising by at least MODEL_STEP per point.
   float starting_level_(int i) const {
-    float low = std::log(std::max(s_.erg_model_low, 1.0f)), high = std::log(std::max(s_.erg_model_high, 2.0f));
-    high = std::max(high, low + MODEL_STEP * (ERG_POINTS - 1));
-    return low + (high - low) * i / (ERG_POINTS - 1);
+    constexpr int N = std::tuple_size<decltype(Settings::erg_model)>::value;
+    float level = 0;
+    for (int j = 0; j <= i; ++j) {
+      float u = static_cast<float>(j) * (N - 1) / (ERG_POINTS - 1);
+      int k = std::min(static_cast<int>(u), N - 2);
+      float a = std::log(std::max(s_.erg_model[k], 1.0f)), b = std::log(std::max(s_.erg_model[k + 1], 1.0f));
+      float here = a + (b - a) * (u - k);
+      level = j == 0 ? here : std::max(here, level + MODEL_STEP);
+    }
+    return level;
   }
   float model_at_(float position) const {
     const auto &m = model_.level;
@@ -329,6 +368,19 @@ class Controller {
       m[j] = std::clamp(m[j] + delta * weights[j] / here, 0.0f, 9.0f);
       sure[j] = std::min(1.0f, sure[j] + weights[j]);
     }
+    follow_();
+    // Keep the point nearest to the position and push the others apart from
+    // it: anchoring on the lower point let a point just above the position
+    // be pushed back up, so a correction could move the model the wrong way.
+    int k = std::clamp(static_cast<int>(std::lround(u)), 0, ERG_POINTS - 1);
+    for (int j = k + 1; j < ERG_POINTS; ++j) m[j] = std::max(m[j], m[j - 1] + MODEL_STEP);
+    for (int j = k - 1; j >= 0; --j) m[j] = std::min(m[j], m[j + 1] - MODEL_STEP);
+    ++model_version_;
+  }
+  // Points without confidence follow the measured ones.
+  void follow_() {
+    auto &m = model_.level;
+    auto &sure = model_.confidence;
     for (int j = 0; j < ERG_POINTS; ++j) {
       if (sure[j] >= SURE) continue;
       int left = j - 1, right = j + 1;
@@ -338,20 +390,25 @@ class Controller {
       else if (left >= 0) m[j] = m[left] + starting_level_(j) - starting_level_(left);
       else if (right < ERG_POINTS) m[j] = m[right] - (starting_level_(right) - starting_level_(j));
     }
-    // Keep the point nearest to the position and push the others apart from
-    // it: anchoring on the lower point let a point just above the position
-    // be pushed back up, so a correction could move the model the wrong way.
-    int k = std::clamp(static_cast<int>(std::lround(u)), 0, ERG_POINTS - 1);
-    for (int j = k + 1; j < ERG_POINTS; ++j) m[j] = std::max(m[j], m[j - 1] + MODEL_STEP);
-    for (int j = k - 1; j >= 0; --j) m[j] = std::min(m[j], m[j + 1] - MODEL_STEP);
-    ++model_version_;
   }
-  // Learns from riding at a settled position in any mode, so ERG starts out
-  // knowing the brake. In ERG a correction is made only while the power is
-  // away from the target, by erg_learn of the error (it moves the actuator);
-  // otherwise, while the power is away from the model, by the whole error
-  // (nothing moves).
-  void observe_(uint32_t now, float target) {
+  // Steady measurements near a position (interpolated between points).
+  float samples_at_(float position) const {
+    const auto &n = model_.samples;
+    float u = point_(position);
+    int i = std::min(static_cast<int>(u), ERG_POINTS - 2);
+    return n[i] + (n[i + 1] - n[i]) * (u - i);
+  }
+  void count_(float position) {
+    float u = point_(position);
+    for (int j = 0; j < ERG_POINTS; ++j)
+      model_.samples[j] = std::min(1e6f, model_.samples[j] + std::exp(-(j - u) * (j - u) / (LEARN_WIDTH * LEARN_WIDTH)));
+  }
+  // Learns from riding ERG at a settled position: while the power is away
+  // from the model's power there, the model is corrected by a share of its
+  // error, smaller the more steady measurements the position already has.
+  // A share well below 1 lets the model settle on the brake instead of
+  // swinging around it, and keeps one odd measurement from spoiling it.
+  void observe_(uint32_t now) {
     if (!homed_ || !fresh_(now) || !std::isfinite(cadence_) || cadence_ < s_.erg_min_cadence ||
         std::fabs(position_ - anchor_) > SETTLED_BAND) {
       anchor_ = position_;
@@ -360,10 +417,12 @@ class Controller {
     }
     if (now - settled_from_ < static_cast<uint32_t>(s_.erg_settle * 1000)) return;
     float watts = window_.late_power();
-    float reference = std::isfinite(target) ? target : model_power(position_, smooth_cadence_);
-    bool calm = std::isfinite(calm_cadence_) && now - calm_from_ >= CALM_MS;
-    if (calm && window_.steady() && std::fabs(std::log(std::max(watts, 1.0f) / std::max(reference, 1.0f))) > s_.erg_deadband)
-      correct_(watts, std::isfinite(target) ? s_.erg_learn : 1.0f);
+    if (now - jumped_from_ >= JUMP_HOLD_MS && window_.steady()) {
+      float share = std::max(LEARN_FLOOR, s_.erg_learn * LEARN_SAMPLES / (LEARN_SAMPLES + samples_at_(position_)));
+      if (std::fabs(normalised_(watts, smooth_cadence_) - model_at_(position_)) > s_.erg_deadband)
+        correct_(watts, share);
+      count_(position_);
+    }
     restart_(now);
   }
   void regulate_(float dt, uint32_t now) {
@@ -373,14 +432,20 @@ class Controller {
     if (holding_ || dt <= 0 || entering_) {
       restart_(now);
       anchor_ = position_;
-      // Entering with a valid measurement: the power at the current position
-      // corrects the model there before the first move.
-      if (!holding_ && entering_) correct_(power_, 1);
+      if (entering_) {
+        trim_ = 0;
+        for (auto &p : past_) p.position = NAN;
+      }
       if (!holding_) entering_ = false;
       if (holding_) return;
     }
     float target = std::max(target_power_, 1.0f);
-    observe_(now, target);
+    if (target_jumped_) {
+      target_jumped_ = false;
+      jumped_from_ = now;
+      trim_ = 0;
+    }
+    observe_(now);
     if (recovery_pending_) {
       recovery_pending_ = false;
       recovering_ = true;
@@ -393,7 +458,13 @@ class Controller {
       if (floor <= 0) recovering_ = false;
       else cadence += floor * std::max(REFERENCE_CADENCE - cadence, 0.0f);
     }
-    float wanted = position_for_(normalised_(target, cadence));
+    float then = past_position_(now - TRIM_DELAY_MS);
+    if (!recovering_ && std::isfinite(then) && now - jumped_from_ >= TRIM_HOLD_MS &&
+        now - cadence_steady_from_ >= TRIM_STEADY_MS) {
+      float error = std::log(std::max(power_, 1.0f)) - cadence_term_(smooth_cadence_) - model_at_(then);
+      trim_ = std::clamp(trim_ + (error - trim_) * (1 - std::exp(-dt / TRIM_TAU_S)), -TRIM_LIMIT, TRIM_LIMIT);
+    }
+    float wanted = position_for_(normalised_(target, cadence) - trim_);
     float step = s_.erg_rate * dt;
     float next = std::clamp(wanted, position_ - step, position_ + step);
     if (std::fabs(next - anchor_) > SETTLED_BAND) {
@@ -401,18 +472,35 @@ class Controller {
       restart_(now);
     }
     position_ = next;
+    past_[past_next_] = {now, position_};
+    past_next_ = (past_next_ + 1) % PAST;
+  }
+  // The ERG position at a time, or NaN when not kept (too old, or ERG just
+  // started).
+  float past_position_(uint32_t when) const {
+    float found = NAN;
+    uint32_t best = UINT32_MAX;
+    for (const auto &p : past_) {
+      if (!std::isfinite(p.position) || static_cast<int32_t>(p.ms - when) > 0) continue;
+      if (when - p.ms < best) best = when - p.ms, found = p.position;
+    }
+    return best <= 500 ? found : NAN;
   }
 
   Settings s_;
   Mode mode_{Mode::MANUAL}, base_{Mode::MANUAL};
   float position_, grade_{0}, target_power_{0}, anchor_{0};
-  float power_{0}, cadence_{NAN}, smooth_cadence_{NAN}, calm_cadence_{NAN};
+  float power_{0}, cadence_{NAN}, smooth_cadence_{NAN}, slow_cadence_{NAN}, trim_{0};
   int level_{1}, gear_;
-  uint32_t measured_ms_{0}, updated_ms_{0}, settled_from_{0}, model_version_{0}, calm_from_{0}, recovery_from_{0};
+  uint32_t measured_ms_{0}, updated_ms_{0}, settled_from_{0}, model_version_{0}, jumped_from_{0}, recovery_from_{0};
+  uint32_t cadence_steady_from_{0};
   bool homed_{false}, measured_{false}, updated_{false}, holding_{false}, entering_{false};
-  bool recovery_pending_{false}, recovering_{false};
+  bool recovery_pending_{false}, recovering_{false}, target_jumped_{false};
   ErgModel model_{};
   Window window_{};
+  struct Past { uint32_t ms; float position; };
+  std::array<Past, PAST> past_{};
+  int past_next_{0};
   Correction correction_{};
 };
 }  // namespace esphome::bike_controller

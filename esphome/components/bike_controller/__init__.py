@@ -11,7 +11,7 @@ Settings = ns.struct("Settings")
 # Commissioning defaults; see controller.h. Positions are % of calibrated travel.
 FLOAT_SETTINGS = {
     "min_position": 0.0, "max_position": 100.0, "gear_low": 0.0, "gear_high": 75.0, "sim_gain": 4.0,
-    "erg_model_low": 20.0, "erg_model_high": 400.0, "erg_learn": 1.0, "erg_settle": 4.0, "erg_deadband": 0.04,
+    "erg_learn": 0.15, "erg_settle": 4.0, "erg_deadband": 0.04,
     "erg_rate": 30.0, "erg_min_cadence": 30.0, "erg_cadence_exponent": 1.25,
 }
 
@@ -32,6 +32,9 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.Optional("mode"): text_sensor.text_sensor_schema(),
     cv.Optional("event"): text_sensor.text_sensor_schema(),
     **{cv.Optional(key, default=value): cv.float_ for key, value in FLOAT_SETTINGS.items()},
+    # Power at 80 rpm at every tenth of the travel, 0 to 100 %.
+    cv.Optional("erg_model", default=[20, 27, 37, 50, 67, 90, 122, 164, 221, 298, 400]): cv.All(
+        cv.ensure_list(cv.positive_float), cv.Length(min=11, max=11)),
     cv.Optional("start_gear", default=8): cv.int_range(min=1, max=24),
     cv.Optional("power_filter", default="1s"): cv.positive_time_period_milliseconds,
     cv.Optional("stale_timeout", default="3s"): cv.positive_time_period_milliseconds,
@@ -42,10 +45,11 @@ async def to_code(config):
     # Designated initializers must follow the declaration order in Settings.
     values = {key: config[key] for key in FLOAT_SETTINGS}
     values["start_gear"] = config["start_gear"]
+    values["erg_model"] = cg.ArrayInitializer(*config["erg_model"])
     values["power_filter_s"] = config["power_filter"].total_milliseconds / 1000.0
     values["stale_ms"] = config["stale_timeout"].total_milliseconds
     order = ("min_position", "max_position", "gear_low", "gear_high", "sim_gain", "start_gear",
-             "erg_model_low", "erg_model_high", "erg_learn", "erg_settle", "erg_deadband", "erg_rate",
+             "erg_model", "erg_learn", "erg_settle", "erg_deadband", "erg_rate",
              "erg_min_cadence", "erg_cadence_exponent", "power_filter_s", "stale_ms")
     settings = cg.StructInitializer(Settings, *[(key, values[key]) for key in order])
     var = cg.new_Pvariable(config[CONF_ID], settings)

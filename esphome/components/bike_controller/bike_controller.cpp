@@ -10,7 +10,7 @@ static const char *const TAG = "bike_controller";
 static const char *const MODES[] = {"Manual", "Simulation", "ERG"};
 
 void BikeController::setup() {
-  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model_v3"));
+  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model_v4"));
   ErgModel model;
   if (!erg_model_pref_.load(&model)) model_origin_ = "not found, starting model";
   else if (!controller_.set_erg_model(model)) model_origin_ = "refused, starting model";
@@ -47,7 +47,7 @@ void BikeController::update() {
     origin_logged_ = true;
     log_erg_model_(model_origin_);
   }
-  // Learning happens in every mode now: save at most once a minute.
+  // Save what ERG learned at most once a minute.
   if (controller_.erg_model_version() != saved_model_version_ && millis() - saved_model_ms_ >= 60000)
     save_erg_model_();
 }

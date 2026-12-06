@@ -22,10 +22,10 @@ bike_controller:
   event:
     name: Resistance Event
     icon: mdi:history
-  # Starting ERG model, fitted from a ride on 2026-11-13: about 35 W at the
-  # slack end and 600 W at full travel at 80 rpm, exponential in between.
-  erg_model_low: 35
-  erg_model_high: 600
+  # Starting ERG model, W at 80 rpm at 0, 10, ... 100 % travel: fitted from
+  # five ERG rides 2026-11-13 to 12-06, which agreed within 3 %. Measured
+  # from 22 to 88 %; the ends are extrapolated.
+  erg_model: [20, 30, 46, 68, 104, 151, 196, 266, 337, 410, 500]
 
 # Shared with standby.yaml and the actuator packages: the last local
 # activity (button, calibration) and whether the bike is in standby.

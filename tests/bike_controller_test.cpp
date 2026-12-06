@@ -92,6 +92,7 @@ struct Ride {
   float cadence{85};
   float surge{1};  // the rider's extra power while spinning the flywheel up
   float history[8]{};
+  void update_only() { c.update(now); }
   float run(uint32_t ms) {
     for (uint32_t end = now + ms; now < end; now += 250) {
       for (int i = 7; i > 0; --i) history[i] = history[i - 1];
@@ -103,16 +104,28 @@ struct Ride {
   }
 };
 
+// A model `factor` times the brake: the starting model is fitted to the
+// bike, so ERG starts close and learns the rest slowly.
+static ErgModel about(float factor) {
+  ErgModel m;
+  for (int i = 0; i < ERG_POINTS; ++i) {
+    m.level[i] = std::log(brake(i * 100.0f / (ERG_POINTS - 1), 80) * factor);
+    m.confidence[i] = 1;
+  }
+  return m;
+}
+
 static void erg_tests() {
   Controller c;
   c.set_homed(true);
+  assert(c.set_erg_model(about(1.15f)));
   c.set_manual(30);
   Ride ride{c};
   ride.run(5000);
   c.target_power(135);
   assert(c.mode() == Mode::ERG && c.target_power() == 135);
-  // Settles from the untrained starting model, then stays without hunting.
-  ride.run(30000);
+  // Settles from a model 15 % off, then stays without hunting.
+  ride.run(60000);
   float low = 1e9, high = 0, start = c.position(), moved = 0;
   for (int i = 0; i < 60; ++i) {
     float watts = ride.run(1000);
@@ -124,13 +137,13 @@ static void erg_tests() {
 
   // A step up settles within seconds; the model reaches the new region.
   c.target_power(250);
-  ride.run(20000);
+  ride.run(40000);
   assert(near(ride.run(1000), 250, 250 * 0.08f));
   // Back down: the model has seen this part, so it lands close at once and
   // corrects within a few settling steps.
   c.target_power(135);
   assert(near(ride.run(2000), 135, 135 * 0.3f));
-  ride.run(8000);
+  ride.run(30000);
   assert(near(ride.run(1000), 135, 135 * 0.1f));
 
   // Slower pedalling at the same target: the actuator follows the cadence
@@ -192,6 +205,9 @@ static void erg_tests() {
   broken = model;
   broken.confidence[2] = 2;
   assert(!fresh.set_erg_model(broken));
+  broken = model;
+  broken.samples[2] = -1;
+  assert(!fresh.set_erg_model(broken));
 
   // Cadence drop: the regulator holds instead of pulling the cable harder.
   uint32_t now = ride.now;
@@ -214,7 +230,7 @@ static void erg_tests() {
   ride.run(30000);
   assert(c.position() == 100);
   c.target_power(150);
-  ride.run(10000);
+  ride.run(40000);
   assert(near(ride.run(1000), 150, 150 * 0.1f));
 
   // Local shifts do nothing in ERG: Zwift owns the target.
@@ -229,36 +245,40 @@ static void erg_tests() {
   assert(c.mode() == Mode::MANUAL);
 }
 
-// Riding Manual teaches the brake model: ERG afterwards lands on a new target
-// right away instead of searching for it.
+// Only ERG teaches the model: Manual at any level leaves it alone.
 static void manual_learning_tests() {
   Controller c;
   c.set_homed(true);
   Ride ride{c};
-  for (int level = 10; level <= 19; ++level) {
+  uint32_t version = c.erg_model_version();
+  for (int level = 5; level <= 19; ++level) {
     c.set_manual(c.level_position(level));
+    ride.cadence = 55 + level * 2;
     ride.run(12000);
   }
-  // A level change restarts the settling: nothing is learned mid-move.
-  uint32_t version = c.erg_model_version();
-  c.shift(-1);
-  ride.run(2000);
   assert(c.erg_model_version() == version);
-  // Between two learned levels the model interpolates, so the first landing
-  // can be off on the steepest part of the brake; one correction fixes it.
-  for (float watts : {120.0f, 220.0f, 160.0f}) {
-    c.target_power(watts);
-    ride.run(3000);
-    assert(near(ride.run(1000), watts, watts * 0.25f));
-    ride.run(5000);
-    assert(near(ride.run(1000), watts, watts * 0.08f));
-  }
-  // Without pedalling nothing is learned.
-  ride.cadence = 0;
-  version = c.erg_model_version();
-  c.control_stop();
-  ride.run(20000);
-  assert(c.erg_model_version() == version);
+}
+
+// An interval ends: the brake lets go while the flywheel carries the legs,
+// and for a few seconds the pedals show a fraction of the brake's power
+// even though cadence and power look steady (2026-12-06: 37 W at 100 rpm
+// where the brake gives about 100 W). Nothing is learned from that.
+static void interval_end_tests() {
+  Controller c;
+  c.set_homed(true);
+  assert(c.set_erg_model(about(1.0f)));
+  Ride ride{c};
+  ride.cadence = 98;
+  c.target_power(185);
+  ride.run(60000);
+  ErgModel before = c.erg_model();
+  c.target_power(70);
+  ride.surge = 0.35f;
+  ride.run(9000);
+  ride.surge = 1;
+  for (int i = 0; i < ERG_POINTS; ++i) assert(std::fabs(c.erg_model().level[i] - before.level[i]) < 0.02f);
+  ride.run(30000);
+  assert(near(ride.run(1000), 70, 70 * 0.1f));
 }
 
 // Short hard intervals as ridden on 2026-11-13: 30 s at 500 W spinning
@@ -268,6 +288,7 @@ static void manual_learning_tests() {
 static void interval_tests() {
   Controller c;
   c.set_homed(true);
+  assert(c.set_erg_model(about(1.2f)));
   Ride ride{c};
   c.target_power(125);
   ride.cadence = 85;
@@ -280,9 +301,9 @@ static void interval_tests() {
       float p = ride.run(1000);
       if (s >= 15) sum += p;
     }
-    // The model starts unlearned and the rests no longer pull the brake up
-    // to the interval's positions, so the top is learned in the intervals.
-    if (i >= 5) assert(near(sum / 15, 500, 50));
+    // The model starts 20 % off and the rests do not pull the brake up to
+    // the interval's positions, so the top is learned in the intervals.
+    if (i >= 2) assert(near(sum / 15, 500, 50));
     c.target_power(125);
     float rest = 0;
     for (int s = 0; s < 150; ++s) {
@@ -300,6 +321,7 @@ static void interval_tests() {
 static void recovery_tests() {
   Controller c;
   c.set_homed(true);
+  assert(c.set_erg_model(about(1.1f)));
   Ride ride{c};
   c.target_power(125);
   ride.cadence = 85;
@@ -330,12 +352,56 @@ static void recovery_tests() {
   assert(c.position() > low + 3);
 }
 
+// A new target with the model 20 % off there: the trim brings the power to
+// the target within seconds of the cadence settling, without waiting for the
+// model, and is not stored in it.
+static void trim_tests() {
+  Controller c;
+  c.set_homed(true);
+  assert(c.set_erg_model(about(0.8f)));
+  Ride ride{c};
+  c.set_manual(60);
+  ride.cadence = 85;
+  ride.run(5000);
+  c.target_power(250);  // the model is learned only after 15 s
+  float first = ride.run(4000);
+  assert(first > 250 * 1.12f);
+  ride.run(11000);
+  assert(near(ride.run(1000), 250, 250 * 0.06f));
+  assert(c.erg_trim() > 0.1f);  // the brake gives more than the model says
+  // A target jump starts the trim again: it belongs to the old position.
+  c.target_power(130);
+  ride.update_only();
+  assert(c.erg_trim() == 0);
+}
+
+// A point with many steady measurements moves slowly: one ride at a power
+// the brake suddenly gives 25 % more of moves the model a little, the trim
+// takes the rest at once.
+static void settled_learning_tests() {
+  Controller c;
+  c.set_homed(true);
+  assert(c.set_erg_model(about(1.0f)));
+  Ride ride{c};
+  c.target_power(200);
+  ride.cadence = 85;
+  ride.run(600000);  // ten minutes: about 150 steady measurements
+  float learned = c.model_power(c.position(), 80);
+  ride.surge = 1.25f;
+  ride.run(60000);
+  assert(c.model_power(c.position(), 80) < learned * 1.25f * 0.9f);  // not learned in a minute
+  assert(near(ride.run(1000), 200, 200 * 0.06f));                      // but the power is right
+}
+
 int main() {
   manual_tests();
   simulation_tests();
   erg_tests();
   manual_learning_tests();
+  interval_end_tests();
   interval_tests();
   recovery_tests();
+  trim_tests();
+  settled_learning_tests();
   std::cout << "bike_controller_test passed\n";
 }
