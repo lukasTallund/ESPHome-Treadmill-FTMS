@@ -51,11 +51,16 @@ class BikeController : public PollingComponent {
  private:
   void event_(const char *format, ...);
   void save_erg_model_();
+  void log_erg_model_(const char *what);
   Controller controller_;
   // The learned ERG model survives reboots; saved at most once a minute
   // while it learns.
   ESPPreferenceObject erg_model_pref_;
   uint32_t saved_model_version_{0}, saved_model_ms_{0}, logged_model_version_{0};
+  // How setup() found the stored model, logged again once a log client can
+  // have connected (the boot log itself is usually missed).
+  const char *model_origin_{""};
+  bool origin_logged_{false};
   float logged_target_{NAN};
   text_sensor::TextSensor *event_sensor_{nullptr};
   sensor::Sensor *power_{nullptr}, *cadence_{nullptr}, *position_sensor_{nullptr}, *gear_sensor_{nullptr};

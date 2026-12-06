@@ -62,7 +62,8 @@ sensor:
         bool erg = id(resistance).controller().mode() == esphome::bike_controller::Mode::ERG;
         if (erg && id(dircon_ride).ride_connected()) {
           ESP_LOGI("bc2", "Left shifter: Zwift bias %+d", steps);
-          for (int i = 0; i < abs(steps); ++i) id(dircon_ride).ride_press(steps > 0 ? Ride::SHIFT_UP_RIGHT : Ride::SHIFT_DOWN_LEFT);
+          // The left shifter (SHIFT_UP_LEFT) is Zwift's shift down, as in BikeControl.
+          for (int i = 0; i < abs(steps); ++i) id(dircon_ride).ride_press(steps > 0 ? Ride::SHIFT_UP_RIGHT : Ride::SHIFT_UP_LEFT);
         } else {
           ESP_LOGI("bc2", "Left shifter: %+d%s", steps, erg ? " (ERG, Zwift Ride not connected)" : "");
           for (int i = 0; i < abs(steps); ++i) id(resistance).shift(steps > 0 ? +1 : -1);

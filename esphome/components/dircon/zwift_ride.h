@@ -20,8 +20,9 @@ class ZwiftRideController {
   enum Opcode : uint8_t { GET = 0x00, GET_RESPONSE = 0x3c, STATUS_RESPONSE = 0x3e, SET = 0x3f, SET_RESPONSE = 0x40,
                           LOG_LEVEL_SET = 0x41 };
   static constexpr uint32_t NOT_SUPPORTED = 5;
-  // The D-pad, A/B/Y/Z and all four shift buttons; Zwift ignores a button
-  // missing here (0x11ff left out the down shifters, so bias down did nothing).
+  // The D-pad, A/B/Y/Z and all four shift buttons. Zwift shifts down
+  // (easier) on SHIFT_UP_LEFT, the left shifter, and up on SHIFT_UP_RIGHT;
+  // the *_DOWN_* bits are the shifters' second buttons.
   static constexpr uint32_t ALL_BUTTONS = 0x33ff;
 
   static UUID service() { return uuid(0xfc82); }

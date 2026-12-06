@@ -12,7 +12,10 @@ static const char *const MODES[] = {"Manual", "Simulation", "ERG"};
 void BikeController::setup() {
   erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model_v3"));
   ErgModel model;
-  if (erg_model_pref_.load(&model) && controller_.set_erg_model(model)) ESP_LOGI(TAG, "ERG model restored");
+  if (!erg_model_pref_.load(&model)) model_origin_ = "not found, starting model";
+  else if (!controller_.set_erg_model(model)) model_origin_ = "refused, starting model";
+  else model_origin_ = "restored";
+  log_erg_model_(model_origin_);
   saved_model_version_ = logged_model_version_ = controller_.erg_model_version();
   if (power_ != nullptr)
     power_->add_on_state_callback([this](float watts) {
@@ -40,17 +43,27 @@ void BikeController::update() {
     ESP_LOGI(TAG, "ERG learned at %.1f %%: %.0f W at %.0f rpm, model %.0f -> %.0f W", c.position, c.watts, c.cadence,
              c.before, c.after);
   }
+  if (!origin_logged_ && millis() >= 60000) {
+    origin_logged_ = true;
+    log_erg_model_(model_origin_);
+  }
   // Learning happens in every mode now: save at most once a minute.
   if (controller_.erg_model_version() != saved_model_version_ && millis() - saved_model_ms_ >= 60000)
     save_erg_model_();
 }
 void BikeController::save_erg_model_() {
-  erg_model_pref_.save(&controller_.erg_model());
+  bool saved = erg_model_pref_.save(&controller_.erg_model());
   saved_model_version_ = controller_.erg_model_version();
   saved_model_ms_ = millis();
+  log_erg_model_(saved ? "saved" : "SAVE FAILED");
+}
+void BikeController::log_erg_model_(const char *what) {
   const auto &model = controller_.erg_model();
-  ESP_LOGD(TAG, "ERG model saved: %.0f W at 0 %%, %.0f W at 50 %%, %.0f W at 100 %% (80 rpm)",
-           std::exp(model.level.front()), std::exp(model.level[ERG_POINTS / 2]), std::exp(model.level.back()));
+  int sure = 0;
+  for (float c : model.confidence) sure += c >= 0.5f;
+  ESP_LOGI(TAG, "ERG model %s: %.0f W at 0 %%, %.0f W at 50 %%, %.0f W at 85 %%, %.0f W at 100 %% (80 rpm), %d/%d points learned",
+           what, std::exp(model.level.front()), std::exp(model.level[ERG_POINTS / 2]),
+           std::exp(model.level[ERG_POINTS * 85 / 100]), std::exp(model.level.back()), sure, ERG_POINTS);
 }
 void BikeController::reset_erg_model() {
   controller_.reset_erg_model();
