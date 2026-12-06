@@ -40,8 +40,8 @@ void BikeController::update() {
   if (controller_.erg_model_version() != logged_model_version_) {
     logged_model_version_ = controller_.erg_model_version();
     const auto &c = controller_.last_correction();
-    ESP_LOGI(TAG, "ERG learned at %.1f %%: %.0f W at %.0f rpm, model %.0f -> %.0f W", c.position, c.watts, c.cadence,
-             c.before, c.after);
+    event_("ERG learned at %.1f %%: %.0f W at %.0f rpm, model %.0f -> %.0f W", c.position, c.watts, c.cadence,
+           c.before, c.after);
   }
   if (!origin_logged_ && millis() >= 60000) {
     origin_logged_ = true;
@@ -58,12 +58,15 @@ void BikeController::save_erg_model_() {
   log_erg_model_(saved ? "saved" : "SAVE FAILED");
 }
 void BikeController::log_erg_model_(const char *what) {
+  // Every tenth of the travel at 80 rpm, in Home Assistant's history too, so
+  // the model can be followed from ride to ride.
   const auto &model = controller_.erg_model();
   int sure = 0;
   for (float c : model.confidence) sure += c >= 0.5f;
-  ESP_LOGI(TAG, "ERG model %s: %.0f W at 0 %%, %.0f W at 50 %%, %.0f W at 85 %%, %.0f W at 100 %% (80 rpm), %d/%d points learned",
-           what, std::exp(model.level.front()), std::exp(model.level[ERG_POINTS / 2]),
-           std::exp(model.level[ERG_POINTS * 85 / 100]), std::exp(model.level.back()), sure, ERG_POINTS);
+  char points[96] = "";
+  for (int i = 0, n = 0; i < ERG_POINTS && n < static_cast<int>(sizeof(points)); i += 2)
+    n += snprintf(points + n, sizeof(points) - n, "%s%.0f", i ? "/" : "", std::exp(model.level[i]));
+  event_("ERG model %s: %s W, %d/%d learned", what, points, sure, ERG_POINTS);
 }
 void BikeController::reset_erg_model() {
   controller_.reset_erg_model();
@@ -72,7 +75,7 @@ void BikeController::reset_erg_model() {
   event_("ERG model reset");
 }
 void BikeController::event_(const char *format, ...) {
-  char text[96];
+  char text[160];
   va_list args;
   va_start(args, format);
   vsnprintf(text, sizeof(text), format, args);
