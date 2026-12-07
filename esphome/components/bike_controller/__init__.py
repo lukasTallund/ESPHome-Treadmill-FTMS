@@ -19,6 +19,8 @@ FLOAT_SETTINGS = {
 def validate_range(config):
     if config["min_position"] >= config["max_position"]:
         raise cv.Invalid("min_position must be below max_position")
+    if config["min_position"] < 0 or config["max_position"] > 140:
+        raise cv.Invalid("the range must lie within 0-140 % (the ERG model's reach)")
     return config
 
 

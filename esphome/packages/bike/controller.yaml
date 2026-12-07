@@ -24,7 +24,8 @@ bike_controller:
     icon: mdi:history
   # Starting ERG model, W at 80 rpm at 0, 10, ... 100 % travel: fitted from
   # five ERG rides 2026-11-13 to 12-06, which agreed within 3 %, and a Manual
-  # test of levels 20-24 on 2026-12-07 for the top. 0 and 10 % are estimated.
+  # test of levels 20-24 on 2026-12-07 for the top. 0 and 10 % are estimated;
+  # past 100 % (a wide range) the model continues the last tenth's rise.
   erg_model: [20, 30, 46, 68, 104, 151, 196, 266, 337, 428, 480]
 
 # Shared with standby.yaml and the actuator packages: the last local
@@ -51,6 +52,31 @@ select:
     on_value:
       - lambda: id(resistance).set_base_mode(x);
 
+  # The part of the travel in use: Standard is the calibrated 0-100 %; Wide
+  # skips the nearly free start and pulls past the calibrated end (the
+  # numbers below), for trying a wider brake without recalibrating. Both
+  # share one ERG model, which reaches to 140 %.
+  - platform: template
+    id: resistance_range
+    name: Resistance Range
+    icon: mdi:arrow-expand-horizontal
+    entity_category: config
+    options: [Standard, Wide]
+    initial_option: Standard
+    optimistic: true
+    restore_value: true
+    on_value:
+      - script.execute: apply_resistance_range
+
+script:
+  - id: apply_resistance_range
+    then:
+      - lambda: |-
+          float low = id(wide_range_bottom).state, high = id(wide_range_top).state;
+          if (id(resistance_range).current_option() != std::string("Wide") || !std::isfinite(low) || !std::isfinite(high))
+            low = 0, high = 100;
+          id(resistance).set_range(low, high);
+
 # Grade for trying Simulation without Zwift; Zwift's grade replaces it.
 number:
   - platform: template
@@ -66,6 +92,35 @@ number:
     restore_value: false
     on_value:
       - lambda: id(resistance).set_test_grade(x);
+  # Wide range, in % of the calibrated travel (above 100 % pulls past it).
+  - platform: template
+    id: wide_range_bottom
+    name: Wide Range Bottom
+    icon: mdi:arrow-collapse-left
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 50
+    step: 1
+    initial_value: 15
+    optimistic: true
+    restore_value: true
+    on_value:
+      - script.execute: apply_resistance_range
+  - platform: template
+    id: wide_range_top
+    name: Wide Range Top
+    icon: mdi:arrow-collapse-right
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 60
+    max_value: 140
+    step: 1
+    initial_value: 125
+    optimistic: true
+    restore_value: true
+    on_value:
+      - script.execute: apply_resistance_range
 
 button:
   - platform: template

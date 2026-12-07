@@ -109,7 +109,7 @@ struct Ride {
 static ErgModel about(float factor) {
   ErgModel m;
   for (int i = 0; i < ERG_POINTS; ++i) {
-    m.level[i] = std::log(brake(i * 100.0f / (ERG_POINTS - 1), 80) * factor);
+    m.level[i] = std::log(brake(i * ERG_STEP, 80) * factor);
     m.confidence[i] = 1;
   }
   return m;
@@ -408,6 +408,44 @@ static void far_end_tests() {
   assert(c.model_power(100, 80) > top * 0.95f);                              // the top holds
 }
 
+// A wider range: Manual's levels and ERG move into it, the model stays, and
+// ERG reaches powers past the calibrated end.
+static void range_tests() {
+  Controller c;
+  c.set_homed(true);
+  assert(!c.set_range(-5, 100) && !c.set_range(0, 150) && !c.set_range(50, 55));
+  assert(c.set_erg_model(about(1.0f)));
+  ErgModel before = c.erg_model();
+  assert(c.set_range(15, 125));
+  assert(c.erg_model() == before);
+  assert(c.level() == 1 && near(c.update(0), 15) && near(c.level_position(24), 125));
+  Ride ride{c};
+  ride.cadence = 90;
+  c.target_power(brake(100, 90) * 0.95f);  // just under the calibrated end
+  ride.run(30000);
+  c.target_power(brake(118, 90));           // only reachable past it
+  ride.run(30000);
+  assert(c.position() > 110 && near(ride.run(1000), brake(118, 90), brake(118, 90) * 0.06f));
+  c.target_power(1);                        // the bottom of the range
+  ride.run(10000);
+  assert(near(c.position(), 15));
+  assert(c.set_range(0, 100));
+  ride.run(10000);
+  assert(c.position() <= 100);
+}
+
+// A model from the 21-point firmware carries over; the new points past
+// 100 % follow the starting model's rise.
+static void model_prefix_tests() {
+  Controller c;
+  ErgModel m = about(1.0f);
+  assert(c.set_erg_model_prefix(m.level.data(), m.confidence.data(), m.samples.data(), 21));
+  for (int i = 0; i < 21; ++i) assert(c.erg_model().level[i] == m.level[i]);
+  for (int i = 1; i < ERG_POINTS; ++i) assert(c.erg_model().level[i] > c.erg_model().level[i - 1]);
+  m.level[5] = NAN;
+  assert(!c.set_erg_model_prefix(m.level.data(), m.confidence.data(), m.samples.data(), 21));
+}
+
 int main() {
   manual_tests();
   simulation_tests();
@@ -419,5 +457,7 @@ int main() {
   trim_tests();
   settled_learning_tests();
   far_end_tests();
+  range_tests();
+  model_prefix_tests();
   std::cout << "bike_controller_test passed\n";
 }

@@ -193,7 +193,8 @@ interval:
           float step = id(servo_speed).state * 0.02f;
           float previous = position;
           position += std::clamp(target - position, -step, step);
-          float pulse_us = min_us + position / 100.0f * (max_us - min_us);
+          // Above 100 % (a wide range) pulls past the calibrated end.
+          float pulse_us = std::clamp(min_us + position / 100.0f * (max_us - min_us), 500.0f, 2500.0f);
           pulse_now = pulse_us;
           // Still for 2 s (not in calibration): stop the pulses.
           static uint32_t moved_ms = 0;

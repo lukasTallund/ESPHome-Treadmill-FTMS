@@ -10,11 +10,20 @@ static const char *const TAG = "bike_controller";
 static const char *const MODES[] = {"Manual", "Simulation", "ERG"};
 
 void BikeController::setup() {
-  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model_v4"));
+  erg_model_pref_ = global_preferences->make_preference<ErgModel>(fnv1_hash("bike_erg_model_v5"));
   ErgModel model;
-  if (!erg_model_pref_.load(&model)) model_origin_ = "not found, starting model";
-  else if (!controller_.set_erg_model(model)) model_origin_ = "refused, starting model";
-  else model_origin_ = "restored";
+  // v4: 21 points, 0-100 % on the same grid; carried over once.
+  struct ModelV4 { std::array<float, 21> level, confidence, samples; } old;
+  auto old_pref = global_preferences->make_preference<ModelV4>(fnv1_hash("bike_erg_model_v4"));
+  if (erg_model_pref_.load(&model)) {
+    model_origin_ = controller_.set_erg_model(model) ? "restored" : "refused, starting model";
+  } else if (old_pref.load(&old) &&
+             controller_.set_erg_model_prefix(old.level.data(), old.confidence.data(), old.samples.data(), 21)) {
+    model_origin_ = "carried over from v4";
+    erg_model_pref_.save(&controller_.erg_model());
+  } else {
+    model_origin_ = "not found, starting model";
+  }
   log_erg_model_(model_origin_);
   saved_model_version_ = logged_model_version_ = controller_.erg_model_version();
   if (power_ != nullptr)
@@ -118,6 +127,13 @@ void BikeController::set_base_mode(const std::string &mode) {
   controller_.set_base_mode(mode == "Simulation" ? Mode::SIMULATION : Mode::MANUAL);
   update();
   event_("Base mode %s: %s %d", mode.c_str(), MODES[static_cast<int>(controller_.mode())], controller_.step());
+}
+void BikeController::set_range(float min_position, float max_position) {
+  if (min_position == controller_.min_position() && max_position == controller_.max_position()) return;
+  bool ok = controller_.set_range(min_position, max_position);
+  update();
+  event_("Range %.0f-%.0f %%%s: %s %d", min_position, max_position, ok ? "" : " refused",
+         MODES[static_cast<int>(controller_.mode())], controller_.step());
 }
 void BikeController::set_test_grade(float grade) {
   controller_.set_grade(grade);

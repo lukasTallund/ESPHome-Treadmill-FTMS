@@ -41,6 +41,9 @@ class BikeController : public PollingComponent {
   // follows Zwift's grade, or the test grade without Zwift.
   void set_base_mode(const std::string &mode);
   void set_test_grade(float grade);
+  // The part of the travel in use, in % of the calibrated travel (see
+  // Controller::set_range); above 100 % pulls past the calibrated end.
+  void set_range(float min_position, float max_position);
   // Forgets what ERG learned about the brake (e.g. after recalibrating the
   // actuator), back to the configured starting model.
   void reset_erg_model();

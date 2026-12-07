@@ -45,8 +45,12 @@ constexpr uint16_t GEAR_RATIOS[GEARS] = {7500, 8700, 9900, 11100, 12300, 13800, 
 // point also counts the steady measurements near it: the more it has, the
 // less one more moves it, so a learned model only drifts slowly. Errors while
 // riding are taken by a fast trim on top of the model instead, which is never
-// stored.
-constexpr int ERG_POINTS = 21;
+// stored. The model reaches past the calibrated end, to MODEL_TOP % of the
+// travel, so the range in use can be widened at runtime (set_range) while the
+// model's points stay where they are.
+constexpr int ERG_POINTS = 29;
+constexpr float ERG_STEP = 5;                              // % of travel between model points
+constexpr float MODEL_TOP = (ERG_POINTS - 1) * ERG_STEP;  // 140 %
 constexpr float REFERENCE_CADENCE = 80;
 struct ErgModel {
   std::array<float, ERG_POINTS> level{};
@@ -58,12 +62,13 @@ struct ErgModel {
 };
 
 struct Settings {
-  float min_position{0}, max_position{100};
+  float min_position{0}, max_position{100};  // range in use, within 0 to MODEL_TOP
   float gear_low{0}, gear_high{75};    // % at gear 1 and gear 24 on the flat
   float sim_gain{4};                   // % per grade %
   int start_gear{8};                   // Zwift's starting gear
   // Starting model before anything is learned: power at REFERENCE_CADENCE at
-  // every tenth of the travel, exponential in between.
+  // every tenth of the travel, exponential in between and continuing the
+  // last tenth's rise past 100 %.
   std::array<float, 11> erg_model{20, 27, 37, 50, 67, 90, 122, 164, 221, 298, 400};
   float erg_learn{0.15f};              // share of a model error corrected per step, at first
   float erg_settle{4};                 // s at one position before its power counts
@@ -102,6 +107,18 @@ class Controller {
           std::fabs(std::log(GEAR_RATIOS[best - 1] / 10000.0f / ratio))) best = g;
     gear_ = best;
   }
+  // The part of the travel Manual's levels, ERG and Simulation use, in % of
+  // the calibrated travel: 0 to MODEL_TOP, above 100 % pulling past the
+  // calibrated end. The model and the Manual level stay. Refused (false)
+  // outside 0 to MODEL_TOP or narrower than 10 %.
+  bool set_range(float min_position, float max_position) {
+    if (!(min_position >= 0 && max_position <= MODEL_TOP && max_position - min_position >= 10)) return false;
+    s_.min_position = min_position;
+    s_.max_position = max_position;
+    return true;
+  }
+  float min_position() const { return s_.min_position; }
+  float max_position() const { return s_.max_position; }
   // Position of a Manual level (1-LEVELS).
   float level_position(int level) const {
     return s_.min_position + span_() * (std::clamp(level, 1, LEVELS) - 1) / (LEVELS - 1);
@@ -201,6 +218,24 @@ class Controller {
       if (!(model.samples[i] >= 0 && std::isfinite(model.samples[i]))) return false;
     }
     model_ = model;
+    return true;
+  }
+  // A model stored by older firmware with fewer points (`n`, from 0 % on the
+  // same grid): the points past them follow as if never measured.
+  bool set_erg_model_prefix(const float *level, const float *confidence, const float *samples, int n) {
+    if (n < 2 || n > ERG_POINTS) return false;
+    for (int i = 0; i < n; ++i) {
+      if (!std::isfinite(level[i]) || (i > 0 && !(level[i] > level[i - 1]))) return false;
+      if (!(confidence[i] >= 0 && confidence[i] <= 1) || !(samples[i] >= 0 && std::isfinite(samples[i]))) return false;
+    }
+    for (int i = 0; i < ERG_POINTS; ++i) {
+      model_.level[i] = i < n ? level[i] : starting_level_(i);
+      model_.confidence[i] = i < n ? confidence[i] : 0;
+      model_.samples[i] = i < n ? samples[i] : 0;
+    }
+    follow_();
+    for (int j = n; j < ERG_POINTS; ++j) model_.level[j] = std::max(model_.level[j], model_.level[j - 1] + MODEL_STEP);
+    ++model_version_;
     return true;
   }
   void reset_erg_model() {
@@ -322,14 +357,14 @@ class Controller {
   }
   float normalised_(float watts, float cadence) const { return std::log(std::max(watts, 1.0f)) - cadence_term_(cadence); }
   // Fractional model point (0 to ERG_POINTS - 1) of a position.
-  float point_(float position) const { return (clamp_(position) - s_.min_position) / span_() * (ERG_POINTS - 1); }
+  float point_(float position) const { return std::clamp(position, 0.0f, MODEL_TOP) / ERG_STEP; }
   // The starting model: exponential between the configured powers, kept
   // rising by at least MODEL_STEP per point.
   float starting_level_(int i) const {
     constexpr int N = std::tuple_size<decltype(Settings::erg_model)>::value;
     float level = 0;
     for (int j = 0; j <= i; ++j) {
-      float u = static_cast<float>(j) * (N - 1) / (ERG_POINTS - 1);
+      float u = j * ERG_STEP * (N - 1) / 100;
       int k = std::min(static_cast<int>(u), N - 2);
       float a = std::log(std::max(s_.erg_model[k], 1.0f)), b = std::log(std::max(s_.erg_model[k + 1], 1.0f));
       float here = a + (b - a) * (u - k);
@@ -349,8 +384,7 @@ class Controller {
     if (level >= m.back()) return s_.max_position;
     int i = 0;
     while (level >= m[i + 1]) ++i;
-    float u = i + (level - m[i]) / (m[i + 1] - m[i]);
-    return s_.min_position + span_() * u / (ERG_POINTS - 1);
+    return clamp_((i + (level - m[i]) / (m[i + 1] - m[i])) * ERG_STEP);
   }
   // Moves the model by `delta` at a position, at the nearest points (so a
   // correction does not undo what is known further away), raises their
