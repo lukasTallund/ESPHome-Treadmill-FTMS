@@ -393,6 +393,21 @@ static void settled_learning_tests() {
   assert(near(ride.run(1000), 200, 200 * 0.06f));                      // but the power is right
 }
 
+// Riding the middle of the travel moves the far end of the starting model
+// only a little: the starting model was measured there too.
+static void far_end_tests() {
+  Settings s;
+  for (int i = 0; i < 11; ++i) s.erg_model[i] = brake(i * 10.0f, 80) * 1.2f;
+  Controller c(s);
+  c.set_homed(true);
+  float top = c.model_power(100, 80);
+  Ride ride{c};
+  c.target_power(150);
+  ride.run(600000);
+  assert(c.model_power(c.position(), 80) < brake(c.position(), 80) * 1.08f);  // learned where ridden
+  assert(c.model_power(100, 80) > top * 0.95f);                              // the top holds
+}
+
 int main() {
   manual_tests();
   simulation_tests();
@@ -403,5 +418,6 @@ int main() {
   recovery_tests();
   trim_tests();
   settled_learning_tests();
+  far_end_tests();
   std::cout << "bike_controller_test passed\n";
 }

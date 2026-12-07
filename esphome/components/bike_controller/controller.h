@@ -267,7 +267,7 @@ class Controller {
   // jump starts it again from 0, since the error
   // is a different one elsewhere on the travel; it rests during a recovery,
   // where the legs' power does not belong to the brake.
-  static constexpr float TRIM_TAU_S = 3, TRIM_LIMIT = 0.5f, TRIM_RPM = 3, SLOW_CADENCE_S = 3;
+  static constexpr float TRIM_TAU_S = 6, TRIM_LIMIT = 0.5f, TRIM_RPM = 3, SLOW_CADENCE_S = 3;
   static constexpr uint32_t TRIM_DELAY_MS = 3000, TRIM_HOLD_MS = 4000, TRIM_STEADY_MS = 3000;
   static constexpr int PAST = 20;  // positions kept, one per update (250 ms)
   // For RECOVERY_MS after the target drops below RECOVERY_DROP of what it
@@ -377,7 +377,11 @@ class Controller {
     for (int j = k - 1; j >= 0; --j) m[j] = std::min(m[j], m[j + 1] - MODEL_STEP);
     ++model_version_;
   }
-  // Points without confidence follow the measured ones.
+  // Points without confidence follow the measured ones: between two they
+  // are interpolated; beyond the last one they take its shift from the
+  // starting model, fading over FOLLOW_POINTS, since the starting model was
+  // measured too and nearby riding says little about the far end.
+  static constexpr float FOLLOW_POINTS = 2;
   void follow_() {
     auto &m = model_.level;
     auto &sure = model_.confidence;
@@ -387,8 +391,10 @@ class Controller {
       while (left >= 0 && sure[left] < SURE) --left;
       while (right < ERG_POINTS && sure[right] < SURE) ++right;
       if (left >= 0 && right < ERG_POINTS) m[j] = m[left] + (m[right] - m[left]) * (j - left) / (right - left);
-      else if (left >= 0) m[j] = m[left] + starting_level_(j) - starting_level_(left);
-      else if (right < ERG_POINTS) m[j] = m[right] - (starting_level_(right) - starting_level_(j));
+      else if (left >= 0)
+        m[j] = starting_level_(j) + (m[left] - starting_level_(left)) * std::exp(-(j - left) / FOLLOW_POINTS);
+      else if (right < ERG_POINTS)
+        m[j] = starting_level_(j) + (m[right] - starting_level_(right)) * std::exp(-(right - j) / FOLLOW_POINTS);
     }
   }
   // Steady measurements near a position (interpolated between points).
