@@ -375,6 +375,31 @@ static void trim_tests() {
   assert(c.erg_trim() == 0);
 }
 
+// Out of a hard step the legs ease off and the power dips below the brake
+// for some 10 s. The trim waits that out after a jump down; trimming the dip
+// away left the brake too heavy once the legs came back.
+static void step_down_tests() {
+  Controller c;
+  c.set_homed(true);
+  assert(c.set_erg_model(about(1.0f)));
+  Ride ride{c};
+  ride.cadence = 85;
+  c.target_power(230);
+  ride.run(60000);
+  c.target_power(155);
+  ride.surge = 0.75f;
+  ride.run(10000);
+  assert(c.erg_trim() == 0);
+  ride.surge = 1;
+  float highest = 0;
+  for (int i = 0; i < 20; ++i) highest = std::max(highest, ride.run(1000));
+  assert(highest < 155 * 1.08f);
+  // Up steps still trim early.
+  c.target_power(230);
+  ride.run(6000);
+  assert(c.erg_trim() != 0);
+}
+
 // A point with many steady measurements moves slowly: one ride at a power
 // the brake suddenly gives 25 % more of moves the model a little, the trim
 // takes the rest at once.
@@ -455,6 +480,7 @@ int main() {
   interval_tests();
   recovery_tests();
   trim_tests();
+  step_down_tests();
   settled_learning_tests();
   far_end_tests();
   range_tests();

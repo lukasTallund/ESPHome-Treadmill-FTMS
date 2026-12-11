@@ -157,7 +157,11 @@ class Controller {
     // A big drop (an interval ending) starts a recovery; a rise ends it.
     if (watts < target_power_ * RECOVERY_DROP) recovery_pending_ = true;
     else if (watts > target_power_) recovery_pending_ = recovering_ = false;
-    if (std::fabs(std::log(std::max(watts, 1.0f) / std::max(target_power_, 1.0f))) > TARGET_JUMP) target_jumped_ = true;
+    float jump = std::log(std::max(watts, 1.0f) / std::max(target_power_, 1.0f));
+    if (std::fabs(jump) > TARGET_JUMP) {
+      target_jumped_ = true;
+      jumped_down_ = jump < 0;
+    }
     target_power_ = watts;
   }
   // Zwift stopped or disconnected: back to the base mode.
@@ -301,9 +305,13 @@ class Controller {
   // the brake, until the power meter has caught up with its end). A target
   // jump starts it again from 0, since the error
   // is a different one elsewhere on the travel; it rests during a recovery,
-  // where the legs' power does not belong to the brake.
+  // where the legs' power does not belong to the brake. After a jump down it
+  // waits TRIM_DOWN_HOLD_MS: the legs ease off out of the hard step and the
+  // power dips below the brake for some 10 s; trimming that dip away left
+  // the brake too heavy once the legs came back.
   static constexpr float TRIM_TAU_S = 6, TRIM_LIMIT = 0.5f, TRIM_RPM = 3, SLOW_CADENCE_S = 3;
   static constexpr uint32_t TRIM_DELAY_MS = 3000, TRIM_HOLD_MS = 4000, TRIM_STEADY_MS = 3000;
+  static constexpr uint32_t TRIM_DOWN_HOLD_MS = 12000;
   static constexpr int PAST = 20;  // positions kept, one per update (250 ms)
   // For RECOVERY_MS after the target drops below RECOVERY_DROP of what it
   // was, the brake is set as if the cadence were at least REFERENCE_CADENCE:
@@ -499,7 +507,7 @@ class Controller {
       else cadence += floor * std::max(REFERENCE_CADENCE - cadence, 0.0f);
     }
     float then = past_position_(now - TRIM_DELAY_MS);
-    if (!recovering_ && std::isfinite(then) && now - jumped_from_ >= TRIM_HOLD_MS &&
+    if (!recovering_ && std::isfinite(then) && now - jumped_from_ >= (jumped_down_ ? TRIM_DOWN_HOLD_MS : TRIM_HOLD_MS) &&
         now - cadence_steady_from_ >= TRIM_STEADY_MS) {
       float error = std::log(std::max(power_, 1.0f)) - cadence_term_(smooth_cadence_) - model_at_(then);
       trim_ = std::clamp(trim_ + (error - trim_) * (1 - std::exp(-dt / TRIM_TAU_S)), -TRIM_LIMIT, TRIM_LIMIT);
@@ -535,7 +543,7 @@ class Controller {
   uint32_t measured_ms_{0}, updated_ms_{0}, settled_from_{0}, model_version_{0}, jumped_from_{0}, recovery_from_{0};
   uint32_t cadence_steady_from_{0};
   bool homed_{false}, measured_{false}, updated_{false}, holding_{false}, entering_{false};
-  bool recovery_pending_{false}, recovering_{false}, target_jumped_{false};
+  bool recovery_pending_{false}, recovering_{false}, target_jumped_{false}, jumped_down_{false};
   ErgModel model_{};
   Window window_{};
   struct Past { uint32_t ms; float position; };
